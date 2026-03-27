@@ -1,0 +1,30 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from .database import create_db_and_tables, ensure_database_exists
+from sqlmodel import Session
+from .database import engine
+from .seed import seed_assets_if_empty
+from .api import router as api_router
+
+app = FastAPI(title="MLOps RAG Eval Platform API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.on_event("startup")
+def on_startup():
+    ensure_database_exists()
+    create_db_and_tables()
+    with Session(engine) as session:
+        seed_assets_if_empty(session)
+
+app.include_router(api_router, prefix="/api")
+
+@app.get("/")
+def read_root():
+    return {"message": "Welcome to MLOps Eval Platform API"}

@@ -1,0 +1,41 @@
+import os
+
+
+class Settings:
+    pg_host: str = os.getenv("MLOPS_PG_HOST", "127.0.0.1")
+    pg_port: int = int(os.getenv("MLOPS_PG_PORT", "23012"))
+    pg_user: str = os.getenv("MLOPS_PG_USER", "postgres")
+    pg_password: str = os.getenv("MLOPS_PG_PASSWORD", "metalm2024")
+    pg_database: str = os.getenv("MLOPS_PG_DATABASE", "mlops_eval_db")
+    pg_admin_db: str = os.getenv("MLOPS_PG_ADMIN_DB", "postgres")
+    redis_host: str = os.getenv("MLOPS_REDIS_HOST", "127.0.0.1")
+    redis_port: int = int(os.getenv("MLOPS_REDIS_PORT", "23099"))
+    redis_password: str = os.getenv("MLOPS_REDIS_PASSWORD", "metalm2024")
+    redis_broker_db: int = int(os.getenv("MLOPS_REDIS_BROKER_DB", "12"))
+    redis_backend_db: int = int(os.getenv("MLOPS_REDIS_BACKEND_DB", "13"))
+    poll_interval_seconds: int = int(os.getenv("MLOPS_POLL_INTERVAL_SECONDS", "2"))
+    poll_timeout_seconds: int = int(os.getenv("MLOPS_POLL_TIMEOUT_SECONDS", "300"))
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql+psycopg2://{self.pg_user}:{self.pg_password}"
+            f"@{self.pg_host}:{self.pg_port}/{self.pg_database}"
+        )
+
+    @property
+    def celery_broker_url(self) -> str:
+        return (
+            f"redis://:{self.redis_password}@{self.redis_host}:"
+            f"{self.redis_port}/{self.redis_broker_db}"
+        )
+
+    @property
+    def celery_result_backend(self) -> str:
+        return (
+            f"redis://:{self.redis_password}@{self.redis_host}:"
+            f"{self.redis_port}/{self.redis_backend_db}"
+        )
+
+
+settings = Settings()
