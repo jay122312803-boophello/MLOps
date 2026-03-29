@@ -12,6 +12,7 @@ from app.db.models import TestSuite, TargetConfig, EvalRun, TraceSnapshot, Golde
 from app.schemas import EvalRunCreate, ParseRunCreate
 from app.tasks import run_evaluation
 from app.api.sandboxes import MOCK_SANDBOXES
+from app.target_capabilities import resolve_target_capability
 
 router = APIRouter()
 
@@ -40,7 +41,17 @@ def start_eval(body: EvalRunCreate, session: Session = Depends(get_session)):
     target = session.get(TargetConfig, body.target_id)
     if not suite or not target:
         raise HTTPException(status_code=404, detail="suite or target not found")
-        
+
+    query_e2e_api = resolve_target_capability(target, "inference", "query_e2e", required=False)
+    retrieve_only_api = resolve_target_capability(target, "inference", "retrieve_only", required=False)
+    generate_only_api = resolve_target_capability(target, "inference", "generate_only", required=False)
+    if not query_e2e_api["url"] and not (retrieve_only_api["url"] and generate_only_api["url"]):
+        raise HTTPException(status_code=400, detail="当前目标环境未配置可用的推理链路接口（query_e2e 或 retrieve_only+generate_only）")
+
+    create_sandbox_api = resolve_target_capability(target, "ingestion", "create_sandbox", required=False)
+    if (not body.target_system_version or body.target_system_version == 'new') and not create_sandbox_api["url"]:
+        raise HTTPException(status_code=400, detail="当前目标环境未配置独立的[ingestion.create_sandbox]接口")
+
     if not body.target_system_version or body.target_system_version == 'new':
         new_sb_id = f"kb_mock_{uuid.uuid4().hex[:4]}"
         new_sb = {
@@ -62,7 +73,21 @@ def start_eval(body: EvalRunCreate, session: Session = Depends(get_session)):
     session.commit()
     session.refresh(run)
     task = run_evaluation.delay(run.id, body.suite_id, body.target_id)
-    return {"message": "Evaluation started", "run_id": run.id, "task_id": task.id}
+    return {
+        "message": "Evaluation started",
+        "run_id": run.id,
+        "task_id": task.id,
+        "api_plan": {
+            "ingestion": {
+                "create_sandbox": create_sandbox_api["url"],
+            },
+            "inference": {
+                "query_e2e": query_e2e_api["url"],
+                "retrieve_only": retrieve_only_api["url"],
+                "generate_only": generate_only_api["url"],
+            },
+        },
+    }
 
 @router.get("/evals/runs", response_model=List[EvalRun])
 def get_eval_runs(session: Session = Depends(get_session)):
@@ -183,9 +208,19 @@ def get_parse_runs():
     ]
 
 @router.post("/parse-runs")
-def create_parse_run(body: ParseRunCreate):
+def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_session)):
     import uuid
     from datetime import datetime, timezone
+
+    suite = session.get(TestSuite, body.suite_id)
+    target = session.get(TargetConfig, body.target_id)
+    if not suite or not target:
+        raise HTTPException(status_code=404, detail="suite or target not found")
+
+    upload_file_api = resolve_target_capability(target, "ingestion", "upload_file", required=True)
+    trigger_vectorize_api = resolve_target_capability(target, "ingestion", "trigger_vectorize", required=False)
+    parse_status_api = resolve_target_capability(target, "ingestion", "parse_status", required=False)
+
     return {
         "id": f"parse_{uuid.uuid4().hex[:8]}",
         "suite_id": body.suite_id,
@@ -194,5 +229,12 @@ def create_parse_run(body: ParseRunCreate):
         "doc_count": 0,
         "chunk_count": 0,
         "duration": 0,
-        "created_at": datetime.now(timezone.utc).isoformat()
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "api_plan": {
+            "ingestion": {
+                "upload_file": upload_file_api["url"],
+                "trigger_vectorize": trigger_vectorize_api["url"],
+                "parse_status": parse_status_api["url"],
+            }
+        }
     }

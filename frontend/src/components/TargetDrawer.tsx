@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { TargetConfig } from '../types/eval'
 
@@ -10,31 +10,93 @@ type TargetDrawerProps = {
   isPending: boolean
 }
 
+const DEFAULT_ROUTES = {
+  create_sandbox: '/sandbox/create',
+  upload_file: '/sandbox/upload',
+  trigger_vectorize: '/sandbox/vectorize',
+  parse_status: '/sandbox/parse-status',
+  query_e2e: '/sandbox/query',
+  retrieve_only: '/sandbox/retrieve',
+  generate_only: '/sandbox/generate',
+  cleanup: '/sandbox/cleanup',
+  sandbox_status: '/sandbox/status'
+} as const
+
+type ApiFieldKey = keyof typeof DEFAULT_ROUTES
+type GroupKey = 'ingestion' | 'inference' | 'lifecycle'
+const OPTIONAL_API_KEYS: ApiFieldKey[] = ['trigger_vectorize', 'parse_status', 'retrieve_only', 'generate_only', 'sandbox_status']
+
+const API_GROUPS: Array<{ key: GroupKey; title: string; subtitle: string; items: Array<{ key: ApiFieldKey; label: string }> }> = [
+  {
+    key: 'ingestion',
+    title: '📦 数据入库与解析链路',
+    subtitle: '用于【解析与分块】测试',
+    items: [
+      { key: 'create_sandbox', label: '创建临时库接口' },
+      { key: 'upload_file', label: '上传文件接口' },
+      { key: 'trigger_vectorize', label: '触发解析与向量化接口' },
+      { key: 'parse_status', label: '查询解析进度接口' }
+    ]
+  },
+  {
+    key: 'inference',
+    title: '🎯 检索与问答链路',
+    subtitle: '用于【检索与回答】评测',
+    items: [
+      { key: 'query_e2e', label: '端到端问答接口' },
+      { key: 'retrieve_only', label: '独立检索接口' },
+      { key: 'generate_only', label: '独立生成接口' }
+    ]
+  },
+  {
+    key: 'lifecycle',
+    title: '⚙️ 生命周期管理',
+    subtitle: '用于沙箱兜底',
+    items: [
+      { key: 'cleanup', label: '清理沙箱接口' },
+      { key: 'sandbox_status', label: '获取沙箱状态接口' }
+    ]
+  }
+]
+
 export function TargetDrawer({ open, onClose, target, onSave, isPending }: TargetDrawerProps) {
   const [targetName, setTargetName] = useState('')
   const [targetApiUrl, setTargetApiUrl] = useState('')
   const [targetToken, setTargetToken] = useState('')
-  const [apiCreateSandbox, setApiCreateSandbox] = useState('/sandbox/create')
-  const [apiUploadFile, setApiUploadFile] = useState('/sandbox/upload')
-  const [apiQuery, setApiQuery] = useState('/sandbox/query')
-  const [apiCleanup, setApiCleanup] = useState('/sandbox/cleanup')
+  const [routes, setRoutes] = useState<Record<ApiFieldKey, string>>({ ...DEFAULT_ROUTES })
   const [apiQueryReq, setApiQueryReq] = useState('payload.question')
   const [apiQueryResAns, setApiQueryResAns] = useState('$.data.answer')
   const [apiQueryResCtx, setApiQueryResCtx] = useState('$.data.contexts[*].content')
   const [apiUploadField, setApiUploadField] = useState('file')
   const [apiUploadKbLoc, setApiUploadKbLoc] = useState('Body')
   const [apiUploadKbField, setApiUploadKbField] = useState('kb_id')
-
-  const [useCreateSandboxToken, setUseCreateSandboxToken] = useState(false)
-  const [apiCreateSandboxToken, setApiCreateSandboxToken] = useState('')
-  const [useUploadFileToken, setUseUploadFileToken] = useState(false)
-  const [apiUploadFileToken, setApiUploadFileToken] = useState('')
-  const [useQueryToken, setUseQueryToken] = useState(false)
-  const [apiQueryToken, setApiQueryToken] = useState('')
-  const [useCleanupToken, setUseCleanupToken] = useState(false)
-  const [apiCleanupToken, setApiCleanupToken] = useState('')
-
-  const [expandedMapping, setExpandedMapping] = useState<string | null>(null)
+  const [tokenEnabled, setTokenEnabled] = useState<Record<ApiFieldKey, boolean>>({
+    create_sandbox: false,
+    upload_file: false,
+    trigger_vectorize: false,
+    parse_status: false,
+    query_e2e: false,
+    retrieve_only: false,
+    generate_only: false,
+    cleanup: false,
+    sandbox_status: false
+  })
+  const [tokenValues, setTokenValues] = useState<Record<ApiFieldKey, string>>({
+    create_sandbox: '',
+    upload_file: '',
+    trigger_vectorize: '',
+    parse_status: '',
+    query_e2e: '',
+    retrieve_only: '',
+    generate_only: '',
+    cleanup: '',
+    sandbox_status: ''
+  })
+  const [expandedGroup, setExpandedGroup] = useState<GroupKey | null>('ingestion')
+  const [expandedAdvancedGroup, setExpandedAdvancedGroup] = useState<GroupKey | null>(null)
+  const [activeTipGroup, setActiveTipGroup] = useState<GroupKey | null>(null)
+  const tipTimerRef = useRef<number | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -43,49 +105,90 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
         setTargetApiUrl(target.api_url)
         setTargetToken(target.auth_token || '')
         const schema = (target.schema_mapping as any) || {}
-        setApiCreateSandbox(schema.api_create_sandbox || '/sandbox/create')
-        setApiUploadFile(schema.api_upload_file || '/sandbox/upload')
-        setApiQuery(schema.api_query || '/sandbox/query')
-        setApiCleanup(schema.api_cleanup || '/sandbox/cleanup')
+        const capabilities = schema.capabilities || {}
+        const ingestion = capabilities.ingestion || {}
+        const inference = capabilities.inference || {}
+        const lifecycle = capabilities.lifecycle || {}
+        setRoutes({
+          create_sandbox: ingestion.create_sandbox || schema.api_create_sandbox || DEFAULT_ROUTES.create_sandbox,
+          upload_file: ingestion.upload_file || schema.api_upload_file || DEFAULT_ROUTES.upload_file,
+          trigger_vectorize: ingestion.trigger_vectorize || DEFAULT_ROUTES.trigger_vectorize,
+          parse_status: ingestion.parse_status || DEFAULT_ROUTES.parse_status,
+          query_e2e: inference.query_e2e || schema.api_query || DEFAULT_ROUTES.query_e2e,
+          retrieve_only: inference.retrieve_only || DEFAULT_ROUTES.retrieve_only,
+          generate_only: inference.generate_only || DEFAULT_ROUTES.generate_only,
+          cleanup: lifecycle.cleanup || schema.api_cleanup || DEFAULT_ROUTES.cleanup,
+          sandbox_status: lifecycle.sandbox_status || DEFAULT_ROUTES.sandbox_status
+        })
         setApiQueryReq(schema.api_query_req || 'payload.question')
         setApiQueryResAns(schema.api_query_res_ans || '$.data.answer')
         setApiQueryResCtx(schema.api_query_res_ctx || '$.data.contexts[*].content')
         setApiUploadField(schema.api_upload_field || 'file')
         setApiUploadKbLoc(schema.api_upload_kb_loc || 'Body')
         setApiUploadKbField(schema.api_upload_kb_field || 'kb_id')
-        
-        setUseCreateSandboxToken(!!schema.api_create_sandbox_token)
-        setApiCreateSandboxToken(schema.api_create_sandbox_token || '')
-        setUseUploadFileToken(!!schema.api_upload_file_token)
-        setApiUploadFileToken(schema.api_upload_file_token || '')
-        setUseQueryToken(!!schema.api_query_token)
-        setApiQueryToken(schema.api_query_token || '')
-        setUseCleanupToken(!!schema.api_cleanup_token)
-        setApiCleanupToken(schema.api_cleanup_token || '')
+        const authOverrides = schema.auth_overrides || {}
+        const authIngestion = authOverrides.ingestion || {}
+        const authInference = authOverrides.inference || {}
+        const authLifecycle = authOverrides.lifecycle || {}
+        const nextTokenValues: Record<ApiFieldKey, string> = {
+          create_sandbox: authIngestion.create_sandbox || schema.api_create_sandbox_token || '',
+          upload_file: authIngestion.upload_file || schema.api_upload_file_token || '',
+          trigger_vectorize: authIngestion.trigger_vectorize || '',
+          parse_status: authIngestion.parse_status || '',
+          query_e2e: authInference.query_e2e || schema.api_query_token || '',
+          retrieve_only: authInference.retrieve_only || '',
+          generate_only: authInference.generate_only || '',
+          cleanup: authLifecycle.cleanup || schema.api_cleanup_token || '',
+          sandbox_status: authLifecycle.sandbox_status || ''
+        }
+        setTokenValues(nextTokenValues)
+        setTokenEnabled({
+          create_sandbox: !!nextTokenValues.create_sandbox,
+          upload_file: !!nextTokenValues.upload_file,
+          trigger_vectorize: !!nextTokenValues.trigger_vectorize,
+          parse_status: !!nextTokenValues.parse_status,
+          query_e2e: !!nextTokenValues.query_e2e,
+          retrieve_only: !!nextTokenValues.retrieve_only,
+          generate_only: !!nextTokenValues.generate_only,
+          cleanup: !!nextTokenValues.cleanup,
+          sandbox_status: !!nextTokenValues.sandbox_status
+        })
       } else {
         setTargetName('')
         setTargetApiUrl('')
         setTargetToken('')
-        setApiCreateSandbox('/sandbox/create')
-        setApiUploadFile('/sandbox/upload')
-        setApiQuery('/sandbox/query')
-        setApiCleanup('/sandbox/cleanup')
+        setRoutes({ ...DEFAULT_ROUTES })
         setApiQueryReq('payload.question')
         setApiQueryResAns('$.data.answer')
         setApiQueryResCtx('$.data.contexts[*].content')
         setApiUploadField('file')
         setApiUploadKbLoc('Body')
         setApiUploadKbField('kb_id')
-        setUseCreateSandboxToken(false)
-        setApiCreateSandboxToken('')
-        setUseUploadFileToken(false)
-        setApiUploadFileToken('')
-        setUseQueryToken(false)
-        setApiQueryToken('')
-        setUseCleanupToken(false)
-        setApiCleanupToken('')
+        setTokenEnabled({
+          create_sandbox: false,
+          upload_file: false,
+          trigger_vectorize: false,
+          parse_status: false,
+          query_e2e: false,
+          retrieve_only: false,
+          generate_only: false,
+          cleanup: false,
+          sandbox_status: false
+        })
+        setTokenValues({
+          create_sandbox: '',
+          upload_file: '',
+          trigger_vectorize: '',
+          parse_status: '',
+          query_e2e: '',
+          retrieve_only: '',
+          generate_only: '',
+          cleanup: '',
+          sandbox_status: ''
+        })
       }
-      setExpandedMapping(null)
+      setExpandedGroup('ingestion')
+      setExpandedAdvancedGroup(null)
     }
   }, [open, target])
 
@@ -96,6 +199,82 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
     const cleanRoute = route.replace(/^\/+/, '')
     if (!cleanBase) return `/${cleanRoute}`
     return `${cleanBase}/${cleanRoute}`
+  }
+
+  const authOverrides = useMemo(() => {
+    const build = (keys: ApiFieldKey[]) =>
+      keys.reduce<Record<string, string>>((acc, key) => {
+        if (tokenEnabled[key] && tokenValues[key].trim()) acc[key] = tokenValues[key].trim()
+        return acc
+      }, {})
+    return {
+      ingestion: build(['create_sandbox', 'upload_file', 'trigger_vectorize', 'parse_status']),
+      inference: build(['query_e2e', 'retrieve_only', 'generate_only']),
+      lifecycle: build(['cleanup', 'sandbox_status'])
+    }
+  }, [tokenEnabled, tokenValues])
+
+  const clearTipTimer = () => {
+    if (tipTimerRef.current) {
+      window.clearTimeout(tipTimerRef.current)
+      tipTimerRef.current = null
+    }
+  }
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+
+  const openTipWithDelay = (key: GroupKey) => {
+    clearTipTimer()
+    clearCloseTimer()
+    tipTimerRef.current = window.setTimeout(() => {
+      setActiveTipGroup(key)
+      tipTimerRef.current = null
+    }, 500)
+  }
+
+  const scheduleCloseTip = () => {
+    clearTipTimer()
+    clearCloseTimer()
+    closeTimerRef.current = window.setTimeout(() => {
+      setActiveTipGroup(null)
+      closeTimerRef.current = null
+    }, 120)
+  }
+
+  const keepTipOpen = (key: GroupKey) => {
+    clearTipTimer()
+    clearCloseTimer()
+    setActiveTipGroup(key)
+  }
+
+  useEffect(() => {
+    return () => {
+      clearTipTimer()
+      clearCloseTimer()
+    }
+  }, [])
+
+  const hasAdvancedConfigured = (key: ApiFieldKey) => {
+    if (tokenEnabled[key] && tokenValues[key].trim()) return true
+    if (key === 'upload_file') {
+      return apiUploadField !== 'file' || apiUploadKbLoc !== 'Body' || apiUploadKbField !== 'kb_id'
+    }
+    if (key === 'query_e2e') {
+      return apiQueryReq !== 'payload.question' || apiQueryResAns !== '$.data.answer' || apiQueryResCtx !== '$.data.contexts[*].content'
+    }
+    return false
+  }
+
+  const getGroupRequestRows = (group: { items: Array<{ key: ApiFieldKey; label: string }> }) => {
+    return group.items.map((item) => ({
+      label: item.label,
+      url: buildFinalUrl(targetApiUrl, routes[item.key]) || '未配置'
+    }))
   }
 
   if (!open) return null
@@ -112,181 +291,172 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
         </div>
         <div className="run-drawer-body">
           <div className="form-item">
-            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>名称 (Target Name)</label>
+            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>
+              名称
+              <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
+            </label>
             <input className="form-input" style={{ background: '#fff' }} value={targetName} onChange={(e) => setTargetName(e.target.value)} placeholder="例如：开发环境 RAG" />
           </div>
           <div className="form-item">
-            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>默认 Base URL (Default Base URL)</label>
+            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>
+              默认地址
+              <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
+            </label>
             <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>用于未指定完整域名的子路由。</div>
-            <input className="form-input" style={{ background: '#fff' }} value={targetApiUrl} onChange={(e) => setTargetApiUrl(e.target.value)} placeholder="例如：http://192.168.1.100:8000" />
+            <input className="form-input" style={{ background: '#fff' }} value={targetApiUrl} onChange={(e) => setTargetApiUrl(e.target.value)} placeholder="例如：http://mock-rag.local/api" />
           </div>
           <div className="form-item">
-            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>认证 Token (可选)</label>
+            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>认证令牌</label>
             <input className="form-input" style={{ background: '#fff' }} value={targetToken} onChange={(e) => setTargetToken(e.target.value)} placeholder="Bearer Token" />
           </div>
-          
-          <div className="asset-borderless-title" style={{ marginTop: 24, marginBottom: 16, fontWeight: 800, fontSize: 14 }}>API 路由映射区 (Route Mapping)</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="form-item" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>创建沙箱 API</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <input className="form-input" style={{ background: '#fff' }} value={apiCreateSandbox} onChange={(e) => setApiCreateSandbox(e.target.value)} placeholder="输入绝对/相对路径" />
-                <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <i className="fa-solid fa-arrow-turn-down" style={{ transform: 'rotate(-90deg)' }} />
-                  最终请求: <span style={{ fontFamily: 'monospace', color: '#1d4ed8' }}>{buildFinalUrl(targetApiUrl, apiCreateSandbox)}</span>
-                </div>
-                <div 
-                  style={{ fontSize: 12, color: '#1d4ed8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                  onClick={() => setExpandedMapping(expandedMapping === 'create' ? null : 'create')}
-                >
-                  <i className={`fa-solid fa-chevron-${expandedMapping === 'create' ? 'up' : 'down'}`} style={{ fontSize: 10 }} />
-                  展开参数映射配置 (Auth Override)
-                </div>
-                {expandedMapping === 'create' && (
-                  <div style={{ padding: '12px 16px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', marginTop: 4 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#334155', cursor: 'pointer', margin: 0 }}>
-                      <input type="checkbox" checked={useCreateSandboxToken} onChange={(e) => setUseCreateSandboxToken(e.target.checked)} />
-                      使用独立的鉴权 Token
-                    </label>
-                    {useCreateSandboxToken && (
-                      <input className="form-input" style={{ background: '#fff', marginTop: 8, fontSize: 12 }} placeholder="输入独立的 Bearer Token" value={apiCreateSandboxToken} onChange={(e) => setApiCreateSandboxToken(e.target.value)} />
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            <div className="form-item" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>上传文件 API</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <input className="form-input" style={{ background: '#fff' }} value={apiUploadFile} onChange={(e) => setApiUploadFile(e.target.value)} placeholder="输入绝对/相对路径" />
-                <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <i className="fa-solid fa-arrow-turn-down" style={{ transform: 'rotate(-90deg)' }} />
-                  最终请求: <span style={{ fontFamily: 'monospace', color: '#1d4ed8' }}>{buildFinalUrl(targetApiUrl, apiUploadFile)}</span>
-                </div>
-                <div 
-                  style={{ fontSize: 12, color: '#1d4ed8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                  onClick={() => setExpandedMapping(expandedMapping === 'upload' ? null : 'upload')}
-                >
-                  <i className={`fa-solid fa-chevron-${expandedMapping === 'upload' ? 'up' : 'down'}`} style={{ fontSize: 10 }} />
-                  展开参数映射配置
-                </div>
-                {expandedMapping === 'upload' && (
-                  <div style={{ padding: '12px 16px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
-                    <div style={{ paddingBottom: 12, borderBottom: '1px solid #e2e8f0' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#334155', cursor: 'pointer', margin: 0 }}>
-                        <input type="checkbox" checked={useUploadFileToken} onChange={(e) => setUseUploadFileToken(e.target.checked)} />
-                        使用独立的鉴权 Token
-                      </label>
-                      {useUploadFileToken && (
-                        <input className="form-input" style={{ background: '#fff', marginTop: 8, fontSize: 12 }} placeholder="输入独立的 Bearer Token" value={apiUploadFileToken} onChange={(e) => setApiUploadFileToken(e.target.value)} />
-                      )}
-                    </div>
+          <div className="asset-borderless-title" style={{ marginTop: 24, marginBottom: 16, fontWeight: 800, fontSize: 14 }}>能力分组接口配置</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {API_GROUPS.map((group) => {
+              const groupItems = group.items.map((i) => i.key)
+              const configuredCount = groupItems.filter((k) => hasAdvancedConfigured(k)).length
+              return (
+                <div key={group.key} style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'visible' }}>
+                  <div
+                    onClick={() => setExpandedGroup(expandedGroup === group.key ? null : group.key)}
+                    style={{ padding: '12px 14px', background: '#f8fafc', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
+                  >
                     <div>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 8 }}>[请求参数 (Request Form-Data)]</div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>目标系统接收文件的表单字段名是？(默认: file)</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>文件字段名:</span>
-                        <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12 }} value={apiUploadField} onChange={(e) => setApiUploadField(e.target.value)} />
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 8, position: 'relative' }}>
+                        <span>{group.title}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseEnter={() => openTipWithDelay(group.key)}
+                          onMouseLeave={scheduleCloseTip}
+                          onFocus={() => openTipWithDelay(group.key)}
+                          onBlur={scheduleCloseTip}
+                          style={{ width: 16, height: 16, borderRadius: 999, border: '1px solid #cbd5e1', background: '#f8fafc', color: '#64748b', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, cursor: 'pointer' }}
+                        >
+                          <i className="fa-solid fa-circle-info" style={{ fontSize: 10 }} />
+                        </button>
+                        {activeTipGroup === group.key ? (
+                          <div
+                            onMouseEnter={() => keepTipOpen(group.key)}
+                            onMouseLeave={scheduleCloseTip}
+                            style={{ position: 'absolute', left: 0, top: 'calc(100% + 8px)', zIndex: 24, padding: '8px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#f8fafc', boxShadow: '0 8px 20px rgba(15,23,42,0.08)', fontSize: 12, color: '#1e293b', whiteSpace: 'nowrap', display: 'flex', flexDirection: 'column', gap: 4 }}
+                          >
+                            <div style={{ color: '#475569', fontWeight: 600 }}>本组请求情况</div>
+                            {getGroupRequestRows(group).map((row) => (
+                              <div key={row.label} style={{ whiteSpace: 'nowrap' }}>
+                                <span style={{ color: '#475569' }}>{row.label}：</span>
+                                <span style={{ color: '#334155', fontFamily: 'monospace' }}>{row.url}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
+                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{group.subtitle}</div>
                     </div>
-                    <div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>如何传递目标知识库 ID？</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <select className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, width: '100px' }} value={apiUploadKbLoc} onChange={(e) => setApiUploadKbLoc(e.target.value)}>
-                          <option value="Body">Body</option>
-                          <option value="Header">Header</option>
-                          <option value="Query">Query</option>
-                        </select>
-                        <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>字段名:</span>
-                        <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12 }} value={apiUploadKbField} onChange={(e) => setApiUploadKbField(e.target.value)} />
-                      </div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setExpandedAdvancedGroup(expandedAdvancedGroup === group.key ? null : group.key)
+                        }}
+                        style={{ fontSize: 12, color: '#334155', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', border: '1px solid #cbd5e1', borderRadius: 999, background: '#fff' }}
+                      >
+                        <i className={`fa-solid fa-sliders ${expandedAdvancedGroup === group.key ? 'fa-rotate-180' : ''}`} style={{ fontSize: 10, color: '#475569' }} />
+                        高级配置中心
+                        {configuredCount > 0 ? <span style={{ color: '#2563eb' }}>{configuredCount}</span> : null}
+                      </button>
+                      <i className={`fa-solid fa-chevron-${expandedGroup === group.key ? 'up' : 'down'}`} style={{ fontSize: 11, color: '#64748b' }} />
                     </div>
                   </div>
-                )}
-              </div>
-            </div>
-
-            <div className="form-item" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>提问检索 API</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <input className="form-input" style={{ background: '#fff' }} value={apiQuery} onChange={(e) => setApiQuery(e.target.value)} placeholder="输入绝对/相对路径" />
-                <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <i className="fa-solid fa-arrow-turn-down" style={{ transform: 'rotate(-90deg)' }} />
-                  最终请求: <span style={{ fontFamily: 'monospace', color: '#1d4ed8' }}>{buildFinalUrl(targetApiUrl, apiQuery)}</span>
-                </div>
-                <div 
-                  style={{ fontSize: 12, color: '#1d4ed8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                  onClick={() => setExpandedMapping(expandedMapping === 'query' ? null : 'query')}
-                >
-                  <i className={`fa-solid fa-chevron-${expandedMapping === 'query' ? 'up' : 'down'}`} style={{ fontSize: 10 }} />
-                  展开参数映射配置 (Request & Response Mapping)
-                </div>
-                {expandedMapping === 'query' && (
-                  <div style={{ padding: '12px 16px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: 16, marginTop: 4 }}>
-                    <div style={{ paddingBottom: 12, borderBottom: '1px solid #e2e8f0' }}>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#334155', cursor: 'pointer', margin: 0 }}>
-                        <input type="checkbox" checked={useQueryToken} onChange={(e) => setUseQueryToken(e.target.checked)} />
-                        使用独立的鉴权 Token
-                      </label>
-                      {useQueryToken && (
-                        <input className="form-input" style={{ background: '#fff', marginTop: 8, fontSize: 12 }} placeholder="输入独立的 Bearer Token" value={apiQueryToken} onChange={(e) => setApiQueryToken(e.target.value)} />
-                      )}
+                  {expandedGroup === group.key ? (
+                    <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                      {group.items.map((item) => (
+                        <div key={item.key} className="form-item" style={{ marginBottom: 0, border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, background: '#fff' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, position: 'relative' }}>
+                              <label className="form-label" style={{ fontSize: 12, fontWeight: 700, color: '#334155', margin: 0 }}>
+                                {item.label}
+                                {!OPTIONAL_API_KEYS.includes(item.key) ? <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span> : null}
+                              </label>
+                            </div>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              {hasAdvancedConfigured(item.key) ? (
+                                <span style={{ fontSize: 11, lineHeight: '16px', padding: '0 8px', borderRadius: 999, border: '1px solid #93c5fd', color: '#1d4ed8', background: '#eff6ff' }}>
+                                  已配置高级项
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <input
+                            className="form-input"
+                            style={{ background: '#fff' }}
+                            value={routes[item.key]}
+                            onChange={(e) => setRoutes((prev) => ({ ...prev, [item.key]: e.target.value }))}
+                            placeholder="输入绝对/相对路径"
+                          />
+                          {expandedAdvancedGroup === group.key ? (
+                            <div style={{ marginTop: 10, border: '1px dashed #cbd5e1', borderRadius: 8, background: '#f8fafc', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#334155', cursor: 'pointer', margin: 0 }}>
+                                <input
+                                  type="checkbox"
+                                  checked={tokenEnabled[item.key]}
+                                  onChange={(e) => setTokenEnabled((prev) => ({ ...prev, [item.key]: e.target.checked }))}
+                                />
+                                使用独立的鉴权 Token
+                              </label>
+                              {tokenEnabled[item.key] ? (
+                                <input
+                                  className="form-input"
+                                  style={{ background: '#fff', fontSize: 12 }}
+                                  placeholder="输入独立的 Bearer Token"
+                                  value={tokenValues[item.key]}
+                                  onChange={(e) => setTokenValues((prev) => ({ ...prev, [item.key]: e.target.value }))}
+                                />
+                              ) : null}
+                              {item.key === 'upload_file' ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                  <div style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>上传文件参数映射</div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>文件字段名:</span>
+                                    <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12 }} value={apiUploadField} onChange={(e) => setApiUploadField(e.target.value)} />
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <select className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, width: 100 }} value={apiUploadKbLoc} onChange={(e) => setApiUploadKbLoc(e.target.value)}>
+                                      <option value="Body">Body</option>
+                                      <option value="Header">Header</option>
+                                      <option value="Query">Query</option>
+                                    </select>
+                                    <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>字段名:</span>
+                                    <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12 }} value={apiUploadKbField} onChange={(e) => setApiUploadKbField(e.target.value)} />
+                                  </div>
+                                </div>
+                              ) : null}
+                              {item.key === 'query_e2e' ? (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                  <div style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>端到端问答映射</div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>Query 字段路径:</span>
+                                    <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, fontFamily: 'monospace' }} value={apiQueryReq} onChange={(e) => setApiQueryReq(e.target.value)} />
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>回答 JSONPath:</span>
+                                    <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, fontFamily: 'monospace' }} value={apiQueryResAns} onChange={(e) => setApiQueryResAns(e.target.value)} />
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>召回 JSONPath:</span>
+                                    <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, fontFamily: 'monospace' }} value={apiQueryResCtx} onChange={(e) => setApiQueryResCtx(e.target.value)} />
+                                  </div>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
                     </div>
-                    <div>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 8 }}>[请求参数映射 (Request Body)]</div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>平台将把测试集里的 Query 填入目标系统的哪个字段？</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>字段路径:</span>
-                        <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, fontFamily: 'monospace' }} value={apiQueryReq} onChange={(e) => setApiQueryReq(e.target.value)} />
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 8 }}>[响应参数提取 (Response JSONPath)]</div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>平台从目标系统返回的 JSON 中，去哪里提取大模型的回答？</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                        <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>回答路径:</span>
-                        <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, fontFamily: 'monospace' }} value={apiQueryResAns} onChange={(e) => setApiQueryResAns(e.target.value)} />
-                      </div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 4 }}>平台去哪里提取召回的参考文本段落 (Chunks)？</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 12, color: '#475569', whiteSpace: 'nowrap' }}>召回路径:</span>
-                        <input className="form-input" style={{ background: '#fff', padding: '4px 8px', fontSize: 12, fontFamily: 'monospace' }} value={apiQueryResCtx} onChange={(e) => setApiQueryResCtx(e.target.value)} />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="form-item" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>清理沙箱 API</label>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <input className="form-input" style={{ background: '#fff' }} value={apiCleanup} onChange={(e) => setApiCleanup(e.target.value)} placeholder="输入绝对/相对路径" />
-                <div style={{ fontSize: 12, color: '#64748b', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <i className="fa-solid fa-arrow-turn-down" style={{ transform: 'rotate(-90deg)' }} />
-                  最终请求: <span style={{ fontFamily: 'monospace', color: '#1d4ed8' }}>{buildFinalUrl(targetApiUrl, apiCleanup)}</span>
+                  ) : null}
                 </div>
-                <div 
-                  style={{ fontSize: 12, color: '#1d4ed8', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}
-                  onClick={() => setExpandedMapping(expandedMapping === 'cleanup' ? null : 'cleanup')}
-                >
-                  <i className={`fa-solid fa-chevron-${expandedMapping === 'cleanup' ? 'up' : 'down'}`} style={{ fontSize: 10 }} />
-                  展开参数映射配置 (Auth Override)
-                </div>
-                {expandedMapping === 'cleanup' && (
-                  <div style={{ padding: '12px 16px', background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', marginTop: 4 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#334155', cursor: 'pointer', margin: 0 }}>
-                      <input type="checkbox" checked={useCleanupToken} onChange={(e) => setUseCleanupToken(e.target.checked)} />
-                      使用独立的鉴权 Token
-                    </label>
-                    {useCleanupToken && (
-                      <input className="form-input" style={{ background: '#fff', marginTop: 8, fontSize: 12 }} placeholder="输入独立的 Bearer Token" value={apiCleanupToken} onChange={(e) => setApiCleanupToken(e.target.value)} />
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
+              )
+            })}
           </div>
         </div>
         <div className="drawer-footer" style={{ padding: '16px 24px', borderTop: '1px solid rgba(226,232,240,0.8)', display: 'flex', justifyContent: 'flex-end', gap: 12, background: 'white' }}>
@@ -300,20 +470,52 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
                 api_url: targetApiUrl,
                 auth_token: targetToken || undefined,
                 schema_mapping: {
-                  api_create_sandbox: apiCreateSandbox,
-                  api_upload_file: apiUploadFile,
-                  api_query: apiQuery,
-                  api_cleanup: apiCleanup,
+                  default_base_url: targetApiUrl,
+                  global_token: targetToken || undefined,
+                  capabilities: {
+                    ingestion: {
+                      create_sandbox: routes.create_sandbox,
+                      upload_file: routes.upload_file,
+                      trigger_vectorize: routes.trigger_vectorize,
+                      parse_status: routes.parse_status
+                    },
+                    inference: {
+                      query_e2e: routes.query_e2e,
+                      retrieve_only: routes.retrieve_only,
+                      generate_only: routes.generate_only
+                    },
+                    lifecycle: {
+                      cleanup: routes.cleanup,
+                      sandbox_status: routes.sandbox_status
+                    }
+                  },
+                  auth_overrides: authOverrides,
+                  request_response_mapping: {
+                    upload_file: {
+                      file_field: apiUploadField,
+                      kb_id_location: apiUploadKbLoc,
+                      kb_id_field: apiUploadKbField
+                    },
+                    query_e2e: {
+                      request_query_path: apiQueryReq,
+                      response_answer_path: apiQueryResAns,
+                      response_context_path: apiQueryResCtx
+                    }
+                  },
+                  api_create_sandbox: routes.create_sandbox,
+                  api_upload_file: routes.upload_file,
+                  api_query: routes.query_e2e,
+                  api_cleanup: routes.cleanup,
                   api_query_req: apiQueryReq,
                   api_query_res_ans: apiQueryResAns,
                   api_query_res_ctx: apiQueryResCtx,
                   api_upload_field: apiUploadField,
                   api_upload_kb_loc: apiUploadKbLoc,
                   api_upload_kb_field: apiUploadKbField,
-                  api_create_sandbox_token: useCreateSandboxToken ? apiCreateSandboxToken : undefined,
-                  api_upload_file_token: useUploadFileToken ? apiUploadFileToken : undefined,
-                  api_query_token: useQueryToken ? apiQueryToken : undefined,
-                  api_cleanup_token: useCleanupToken ? apiCleanupToken : undefined
+                  api_create_sandbox_token: tokenEnabled.create_sandbox ? tokenValues.create_sandbox : undefined,
+                  api_upload_file_token: tokenEnabled.upload_file ? tokenValues.upload_file : undefined,
+                  api_query_token: tokenEnabled.query_e2e ? tokenValues.query_e2e : undefined,
+                  api_cleanup_token: tokenEnabled.cleanup ? tokenValues.cleanup : undefined
                 }
               })
             }}

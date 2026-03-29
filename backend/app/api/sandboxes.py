@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 from app.db.database import get_session
 from app.db.models import TestSuite, TargetConfig
+from app.target_capabilities import resolve_target_capability
 
 router = APIRouter()
 
@@ -52,10 +53,14 @@ def get_sandboxes(session: Session = Depends(get_session)):
     return MOCK_SANDBOXES
 
 @router.delete("/sandboxes/{sandbox_id}")
-def delete_sandbox(sandbox_id: str):
+def delete_sandbox(sandbox_id: str, session: Session = Depends(get_session)):
     global MOCK_SANDBOXES
+    cleanup_api = None
     for sb in MOCK_SANDBOXES:
         if sb["id"] == sandbox_id:
+            target = session.get(TargetConfig, sb["target_id"])
+            if target:
+                cleanup_api = resolve_target_capability(target, "lifecycle", "cleanup", required=True)["url"]
             sb["status"] = "destroyed"
             break
-    return {"ok": True, "message": f"Sandbox {sandbox_id} deleted"}
+    return {"ok": True, "message": f"Sandbox {sandbox_id} deleted", "api_plan": {"lifecycle": {"cleanup": cleanup_api}}}
