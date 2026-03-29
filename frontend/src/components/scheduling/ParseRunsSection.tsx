@@ -53,7 +53,7 @@ export function ParseRunsSection({
           <button
             className="btn btn-primary"
             onClick={onCreateParse}
-            disabled={createParsePending}
+            disabled={!draftSuiteId || !draftTargetId || createParsePending}
             style={{ padding: '6px 16px', borderRadius: 6, fontWeight: 600, fontSize: 13 }}
           >
             <i className="fa-solid fa-rocket" style={{ marginRight: 6 }} /> 发起解析
