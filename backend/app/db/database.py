@@ -2,7 +2,7 @@ from sqlalchemy import text
 from sqlmodel import SQLModel, Session, create_engine
 import psycopg2
 from psycopg2 import sql
-from .settings import settings
+from app.settings import settings
 
 engine = create_engine(settings.database_url, pool_pre_ping=True)
 LEGACY_TABLES = ["tracesnapshot", "evalrun", "goldenqa", "targetconfig", "testsuite"]

@@ -1,8 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .database import create_db_and_tables, ensure_database_exists
+from .db.database import create_db_and_tables, ensure_database_exists
 from sqlmodel import Session
-from .database import engine
+from .db.database import engine
 from .seed import seed_assets_if_empty
 from .api import router as api_router
 

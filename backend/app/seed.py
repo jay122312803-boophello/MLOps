@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 from sqlmodel import Session, select
-from .models import TestSuite, TargetConfig, GoldenQA
+from .db.models import TestSuite, TargetConfig, GoldenQA
 
 
 SEED_FILE = Path(__file__).parent / "static" / "seed_assets.json"

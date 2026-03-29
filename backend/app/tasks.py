@@ -4,8 +4,8 @@ from datetime import datetime
 from pathlib import Path
 from .celery_app import celery_app
 from sqlmodel import Session, select
-from .database import engine
-from .models import EvalRun, TraceSnapshot, GoldenQA
+from .db.database import engine
+from .db.models import EvalRun, TraceSnapshot, GoldenQA
 from .settings import settings
 
 
