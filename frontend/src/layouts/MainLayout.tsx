@@ -33,6 +33,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     return null
   }, [pathname])
 
+  const currentSection = scheduleSection || assetSection
+
   const menuItems = [
     { key: '总览大屏', icon: 'fa-solid fa-chart-line', path: '/dashboard' },
     {
@@ -134,8 +136,18 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           <div className="top-header-inner">
             <div className="breadcrumb">
               <span>MLOps Eval</span>
-              <span>/</span>
-              <span className="current">{scheduleSection || assetSection || activeMenu || '欢迎'}</span>
+              {activeMenu ? (
+                <>
+                  <span>/</span>
+                  <span>{activeMenu}</span>
+                </>
+              ) : null}
+              {currentSection ? (
+                <>
+                  <span>/</span>
+                  <span className="current">{currentSection}</span>
+                </>
+              ) : null}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <button className="btn btn-ghost"><i className="fa-regular fa-bell" /></button>

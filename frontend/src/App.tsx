@@ -15,6 +15,7 @@ function App() {
     targetsQuery,
     runsQuery,
     createSuite,
+    updateSuite,
     createTarget,
     createGoldenQa,
     updateGoldenQa,
@@ -26,6 +27,7 @@ function App() {
     deleteRun,
     deleteSandbox,
     createParseRun,
+    deleteParseRun,
     sandboxesQuery,
     parseRunsQuery,
     useSuiteQas,
@@ -64,6 +66,7 @@ function App() {
             deleteRun={deleteRun}
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
+            deleteParseRun={deleteParseRun}
             scheduleSection="解析与分块"
             refetchRuns={runsQuery.refetch}
             refetchParseRuns={parseRunsQuery.refetch}
@@ -82,6 +85,7 @@ function App() {
             deleteRun={deleteRun}
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
+            deleteParseRun={deleteParseRun}
             scheduleSection="检索与回答"
             refetchRuns={runsQuery.refetch}
             refetchParseRuns={parseRunsQuery.refetch}
@@ -100,6 +104,7 @@ function App() {
             deleteRun={deleteRun}
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
+            deleteParseRun={deleteParseRun}
             scheduleSection="沙箱管理"
             refetchRuns={runsQuery.refetch}
             refetchParseRuns={parseRunsQuery.refetch}
@@ -113,6 +118,7 @@ function App() {
             suites={suitesQuery.data || []}
             targets={targetsQuery.data || []}
             createSuite={createSuite}
+            updateSuite={updateSuite}
             createTarget={createTarget}
             createGoldenQa={createGoldenQa}
             updateGoldenQa={updateGoldenQa}
@@ -131,6 +137,7 @@ function App() {
             suites={suitesQuery.data || []}
             targets={targetsQuery.data || []}
             createSuite={createSuite}
+            updateSuite={updateSuite}
             createTarget={createTarget}
             createGoldenQa={createGoldenQa}
             updateGoldenQa={updateGoldenQa}

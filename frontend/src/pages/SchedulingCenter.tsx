@@ -4,6 +4,7 @@ import type { EvalRun, TargetConfig, TestSuite } from '../types/eval'
 import { SandboxDrawer } from '../components/SandboxDrawer'
 import { ParseDrawer } from '../components/ParseDrawer'
 import { RunDiagnosisDrawer } from '../components/RunDiagnosisDrawer'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { SandboxManagementSection } from '../components/scheduling/SandboxManagementSection'
 import { ParseRunsSection } from '../components/scheduling/ParseRunsSection'
 import { EvalRunsSection } from '../components/scheduling/EvalRunsSection'
@@ -19,6 +20,7 @@ type SchedulingCenterProps = {
   deleteRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
   deleteSandbox: UseMutationResult<{ ok: boolean }, Error, { sandbox_id: string }, unknown>
   createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string }, unknown>
+  deleteParseRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
   onOpenTraceRun: (runId: string) => void
   scheduleSection?: '解析与分块' | '检索与回答' | '沙箱管理'
   refetchRuns?: () => void
@@ -37,12 +39,19 @@ export function SchedulingCenter({
   deleteRun,
   deleteSandbox,
   createParseRun,
+  deleteParseRun,
   onOpenTraceRun,
   scheduleSection = '检索与回答',
   refetchRuns,
   refetchParseRuns,
   refetchSandboxes
 }: SchedulingCenterProps) {
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string
+    description: string
+    details?: Array<{ label: string; value: string }>
+    onConfirm: () => void
+  } | null>(null)
   const [searchText, setSearchText] = useState('')
   const [runsPage, setRunsPage] = useState(1)
   const [draftSuiteId, setDraftSuiteId] = useState('')
@@ -171,8 +180,14 @@ export function SchedulingCenter({
             setShowSandboxDrawer(true)
           }}
           onDeleteSandbox={(sandboxId) => {
-            const ok = window.confirm(`确认发送 DELETE 清理沙箱 ${sandboxId} 吗？`)
-            if (ok) deleteSandbox.mutate({ sandbox_id: sandboxId })
+            setConfirmDialog({
+              title: '删除沙箱',
+              description: '删除后该沙箱将不可恢复。',
+              details: [{ label: '沙箱 ID', value: sandboxId }],
+              onConfirm: () => {
+                deleteSandbox.mutate({ sandbox_id: sandboxId })
+              }
+            })
           }}
         />
 
@@ -183,6 +198,21 @@ export function SchedulingCenter({
           sandboxes={sandboxes}
           targetNameMap={targetNameMap}
           suiteNameMap={suiteNameMap}
+        />
+        <ConfirmDialog
+          open={!!confirmDialog}
+          title={confirmDialog?.title || ''}
+          description={confirmDialog?.description || ''}
+          details={confirmDialog?.details || []}
+          confirmText="确认删除"
+          danger
+          pending={deleteRun.isPending || deleteSandbox.isPending || deleteParseRun.isPending}
+          onCancel={() => setConfirmDialog(null)}
+          onConfirm={() => {
+            if (!confirmDialog) return
+            confirmDialog.onConfirm()
+            setConfirmDialog(null)
+          }}
         />
       </div>
     )
@@ -202,9 +232,20 @@ export function SchedulingCenter({
           parseSearchText={parseSearchText}
           setParseSearchText={setParseSearchText}
           createParsePending={createParseRun.isPending}
+          deleteParsePending={deleteParseRun.isPending}
           onCreateParse={() => {
             if (!draftSuiteId || !draftTargetId) return alert('请先选择测试集和目标环境')
             createParseRun.mutate({ suite_id: draftSuiteId, target_id: draftTargetId })
+          }}
+          onDeleteParseRun={(runId) => {
+            setConfirmDialog({
+              title: '删除解析任务',
+              description: '删除后该任务记录将被移除，无法恢复。',
+              details: [{ label: '任务 ID', value: runId }],
+              onConfirm: () => {
+                deleteParseRun.mutate({ run_id: runId })
+              }
+            })
           }}
           onOpenParseSnapshot={(runId) => {
             setActiveParseRunId(runId)
@@ -216,6 +257,21 @@ export function SchedulingCenter({
           open={showParseDrawer}
           onClose={() => setShowParseDrawer(false)}
           runId={activeParseRunId}
+        />
+        <ConfirmDialog
+          open={!!confirmDialog}
+          title={confirmDialog?.title || ''}
+          description={confirmDialog?.description || ''}
+          details={confirmDialog?.details || []}
+          confirmText="确认删除"
+          danger
+          pending={deleteRun.isPending || deleteSandbox.isPending || deleteParseRun.isPending}
+          onCancel={() => setConfirmDialog(null)}
+          onConfirm={() => {
+            if (!confirmDialog) return
+            confirmDialog.onConfirm()
+            setConfirmDialog(null)
+          }}
         />
       </div>
     )
@@ -273,19 +329,24 @@ export function SchedulingCenter({
           setShowLiveDrawer(true)
         }}
         onDeleteRun={(run) => {
-          const ok = window.confirm('确认删除该评测记录及关联快照吗？')
-          if (!ok) return
-          deleteRun.mutate(
-            { run_id: run.id },
-            {
-              onSuccess: () => {
-                if (liveRunId === run.id) {
-                  setShowLiveDrawer(false)
-                  setLiveRunId('')
+          setConfirmDialog({
+            title: '删除评测记录',
+            description: '删除后该记录及其关联快照会被移除，无法恢复。',
+            details: [{ label: '任务 ID', value: run.id }],
+            onConfirm: () => {
+              deleteRun.mutate(
+                { run_id: run.id },
+                {
+                  onSuccess: () => {
+                    if (liveRunId === run.id) {
+                      setShowLiveDrawer(false)
+                      setLiveRunId('')
+                    }
+                  }
                 }
-              }
+              )
             }
-          )
+          })
         }}
       />
 
@@ -294,6 +355,21 @@ export function SchedulingCenter({
         onClose={() => setShowLiveDrawer(false)}
         run={activeRun}
         initialTab={liveDrawerTab}
+      />
+      <ConfirmDialog
+        open={!!confirmDialog}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description || ''}
+        details={confirmDialog?.details || []}
+        confirmText="确认删除"
+        danger
+        pending={deleteRun.isPending || deleteSandbox.isPending || deleteParseRun.isPending}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={() => {
+          if (!confirmDialog) return
+          confirmDialog.onConfirm()
+          setConfirmDialog(null)
+        }}
       />
     </div>
   )

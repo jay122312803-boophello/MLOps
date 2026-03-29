@@ -3,7 +3,7 @@ from sqlmodel import Session, select
 from typing import List
 from app.db.database import get_session
 from app.db.models import TestSuite, GoldenQA, TargetConfig
-from app.schemas import TestSuiteCreate, GoldenQACreate, GoldenQAUpdate
+from app.schemas import TestSuiteCreate, TestSuiteUpdate, GoldenQACreate, GoldenQAUpdate
 import json
 from pathlib import Path
 
@@ -51,6 +51,18 @@ def create_suite(body: TestSuiteCreate, session: Session = Depends(get_session))
 @router.get("/suites/", response_model=List[TestSuite])
 def get_suites(session: Session = Depends(get_session)):
     return session.exec(select(TestSuite)).all()
+
+@router.put("/suites/{suite_id}", response_model=TestSuite)
+def update_suite(suite_id: str, body: TestSuiteUpdate, session: Session = Depends(get_session)):
+    suite = session.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(status_code=404, detail="suite not found")
+    suite.name = body.name
+    suite.description = body.description
+    session.add(suite)
+    session.commit()
+    session.refresh(suite)
+    return suite
 
 @router.post("/golden_qa/", response_model=GoldenQA)
 def create_golden_qa(body: GoldenQACreate, session: Session = Depends(get_session)):

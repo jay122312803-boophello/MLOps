@@ -7,7 +7,10 @@ import { TargetDrawer } from '../TargetDrawer'
 type AssetOverlayStackProps = {
   showSuiteDrawer: boolean
   setShowSuiteDrawer: (value: boolean) => void
+  editingSuite: TestSuite | null
+  setEditingSuite: (value: TestSuite | null) => void
   createSuite: UseMutationResult<TestSuite, Error, { name: string; description?: string }, unknown>
+  updateSuite: UseMutationResult<TestSuite, Error, { suite_id: string; name: string; description?: string }, unknown>
   onSelectedSuiteIdChange: (value: string) => void
   showTargetDrawer: boolean
   setShowTargetDrawer: (value: boolean) => void
@@ -29,7 +32,10 @@ type AssetOverlayStackProps = {
 export function AssetOverlayStack({
   showSuiteDrawer,
   setShowSuiteDrawer,
+  editingSuite,
+  setEditingSuite,
   createSuite,
+  updateSuite,
   onSelectedSuiteIdChange,
   showTargetDrawer,
   setShowTargetDrawer,
@@ -51,13 +57,30 @@ export function AssetOverlayStack({
     <>
       <SuiteDrawer
         open={showSuiteDrawer}
-        onClose={() => setShowSuiteDrawer(false)}
-        isPending={createSuite.isPending}
+        onClose={() => {
+          setShowSuiteDrawer(false)
+          setEditingSuite(null)
+        }}
+        suite={editingSuite}
+        isPending={createSuite.isPending || updateSuite.isPending}
         onSave={(payload) => {
+          if (editingSuite) {
+            updateSuite.mutate(
+              { suite_id: editingSuite.id, ...payload },
+              {
+                onSuccess: () => {
+                  setShowSuiteDrawer(false)
+                  setEditingSuite(null)
+                }
+              }
+            )
+            return
+          }
           createSuite.mutate(payload, {
             onSuccess: (suite) => {
               onSelectedSuiteIdChange(suite.id)
               setShowSuiteDrawer(false)
+              setEditingSuite(null)
             }
           })
         }}

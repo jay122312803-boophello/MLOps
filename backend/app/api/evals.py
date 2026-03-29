@@ -5,7 +5,7 @@ from typing import List
 from datetime import datetime, timezone
 import json
 from pathlib import Path
-from sqlalchemy import func
+from sqlalchemy import func, delete as sa_delete
 
 from app.db.database import get_session
 from app.db.models import TestSuite, TargetConfig, EvalRun, TraceSnapshot, GoldenQA
@@ -17,6 +17,18 @@ from app.target_capabilities import resolve_target_capability
 router = APIRouter()
 
 PROCESS_FILE = Path(__file__).parent.parent / "static" / "eval_process_template.json"
+PARSE_RUNS = [
+    {
+        "id": "parse_mock_881",
+        "suite_id": "suite_1",
+        "target_id": "target_1",
+        "status": "COMPLETED",
+        "doc_count": 5,
+        "chunk_count": 124,
+        "duration": 45,
+        "created_at": "2026-03-29T10:15:00Z"
+    }
+]
 
 def load_process_payload() -> dict:
     with PROCESS_FILE.open("r", encoding="utf-8") as f:
@@ -102,9 +114,8 @@ def delete_eval_run(run_id: str, session: Session = Depends(get_session)):
     run = session.get(EvalRun, run_id)
     if not run:
         raise HTTPException(status_code=404, detail="run not found")
-    snapshots = session.exec(select(TraceSnapshot).where(TraceSnapshot.run_id == run_id)).all()
-    for snapshot in snapshots:
-        session.delete(snapshot)
+    session.exec(sa_delete(TraceSnapshot).where(TraceSnapshot.run_id == run_id))
+    session.flush()
     session.delete(run)
     session.commit()
     return {"ok": True}
@@ -194,18 +205,7 @@ def get_eval_live_metrics(run_id: str, session: Session = Depends(get_session)):
 
 @router.get("/parse-runs")
 def get_parse_runs():
-    return [
-        {
-            "id": "parse_mock_881",
-            "suite_id": "suite_1",
-            "target_id": "target_1",
-            "status": "COMPLETED",
-            "doc_count": 5,
-            "chunk_count": 124,
-            "duration": 45,
-            "created_at": "2026-03-29T10:15:00Z"
-        }
-    ]
+    return PARSE_RUNS
 
 @router.post("/parse-runs")
 def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_session)):
@@ -221,7 +221,7 @@ def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_sessio
     trigger_vectorize_api = resolve_target_capability(target, "ingestion", "trigger_vectorize", required=False)
     parse_status_api = resolve_target_capability(target, "ingestion", "parse_status", required=False)
 
-    return {
+    new_run = {
         "id": f"parse_{uuid.uuid4().hex[:8]}",
         "suite_id": body.suite_id,
         "target_id": body.target_id,
@@ -238,3 +238,13 @@ def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_sessio
             }
         }
     }
+    PARSE_RUNS.insert(0, new_run)
+    return new_run
+
+@router.delete("/parse-runs/{run_id}")
+def delete_parse_run(run_id: str):
+    for idx, run in enumerate(PARSE_RUNS):
+        if run["id"] == run_id:
+            PARSE_RUNS.pop(idx)
+            return {"ok": True}
+    raise HTTPException(status_code=404, detail="parse run not found")

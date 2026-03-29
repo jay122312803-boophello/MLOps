@@ -5,6 +5,10 @@ class TestSuiteCreate(BaseModel):
     name: str
     description: Optional[str] = None
 
+class TestSuiteUpdate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
 class GoldenQACreate(BaseModel):
     suite_id: str
     query: str

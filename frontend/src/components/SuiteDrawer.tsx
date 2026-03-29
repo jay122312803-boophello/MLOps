@@ -1,25 +1,32 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { TestSuite } from '../types/eval'
 
 type SuiteDrawerProps = {
   open: boolean
   onClose: () => void
+  suite: TestSuite | null
   onSave: (payload: { name: string; description?: string }) => void
   isPending: boolean
 }
 
-export function SuiteDrawer({ open, onClose, onSave, isPending }: SuiteDrawerProps) {
+export function SuiteDrawer({ open, onClose, suite, onSave, isPending }: SuiteDrawerProps) {
   const [suiteName, setSuiteName] = useState('Phase1 混淆测试集')
   const [suiteDescription, setSuiteDescription] = useState('用于评估高混淆知识库的基准测试集')
   const [suiteUploadFiles, setSuiteUploadFiles] = useState('')
 
   useEffect(() => {
     if (open) {
-      setSuiteName('Phase1 混淆测试集')
-      setSuiteDescription('用于评估高混淆知识库的基准测试集')
+      if (suite) {
+        setSuiteName(suite.name)
+        setSuiteDescription(suite.description || '')
+      } else {
+        setSuiteName('Phase1 混淆测试集')
+        setSuiteDescription('用于评估高混淆知识库的基准测试集')
+      }
       setSuiteUploadFiles('')
     }
-  }, [open])
+  }, [open, suite])
 
   if (!open) return null
 
@@ -28,7 +35,7 @@ export function SuiteDrawer({ open, onClose, onSave, isPending }: SuiteDrawerPro
       <div className="run-drawer-mask" onClick={onClose} />
       <aside className="run-drawer open">
         <div className="run-drawer-header">
-          <div style={{ fontWeight: 800 }}>新建测试集</div>
+          <div style={{ fontWeight: 800 }}>{suite ? '编辑测试集' : '新建测试集'}</div>
           <button className="btn btn-ghost btn-sm" onClick={onClose}>
             <i className="fa-solid fa-xmark" />
           </button>

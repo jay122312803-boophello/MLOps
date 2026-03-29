@@ -3,10 +3,11 @@ import type { TestSuite } from '../../types/eval'
 type SuiteListSectionProps = {
   filteredSuites: TestSuite[]
   onEnterSuite: (suiteId: string) => void
+  onEditSuite: (suite: TestSuite) => void
   onDeleteSuite: (suiteId: string) => void
 }
 
-export function SuiteListSection({ filteredSuites, onEnterSuite, onDeleteSuite }: SuiteListSectionProps) {
+export function SuiteListSection({ filteredSuites, onEnterSuite, onEditSuite, onDeleteSuite }: SuiteListSectionProps) {
   return (
     <div className="asset-table-wrap table-scroll" style={{ marginTop: 16 }}>
       <table className="asset-table">
@@ -30,6 +31,9 @@ export function SuiteListSection({ filteredSuites, onEnterSuite, onDeleteSuite }
                 <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
                   <button className="asset-icon-btn primary" data-tooltip="进入详情" onClick={() => onEnterSuite(suite.id)}>
                     <i className="fa-solid fa-arrow-right-to-bracket" />
+                  </button>
+                  <button className="asset-icon-btn" data-tooltip="编辑" onClick={() => onEditSuite(suite)}>
+                    <i className="fa-solid fa-pen-to-square" />
                   </button>
                   <button className="asset-icon-btn danger" data-tooltip="删除" onClick={() => onDeleteSuite(suite.id)}>
                     <i className="fa-solid fa-trash-can" />

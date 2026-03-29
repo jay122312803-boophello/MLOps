@@ -6,11 +6,13 @@ import { TargetListSection } from '../components/asset/TargetListSection'
 import { SuiteListSection } from '../components/asset/SuiteListSection'
 import { SuiteDetailSection } from '../components/asset/SuiteDetailSection'
 import { AssetOverlayStack } from '../components/asset/AssetOverlayStack'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 
 type AssetCenterProps = {
   suites: TestSuite[]
   targets: TargetConfig[]
   createSuite: UseMutationResult<TestSuite, Error, { name: string; description?: string }, unknown>
+  updateSuite: UseMutationResult<TestSuite, Error, { suite_id: string; name: string; description?: string }, unknown>
   createTarget: UseMutationResult<TargetConfig, Error, { name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }, unknown>
   createGoldenQa: UseMutationResult<GoldenQA, Error, { suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
   updateGoldenQa: UseMutationResult<GoldenQA, Error, { qa_id: string; suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
@@ -28,6 +30,7 @@ export function AssetCenter({
   suites,
   targets,
   createSuite,
+  updateSuite,
   createTarget,
   createGoldenQa,
   updateGoldenQa,
@@ -44,6 +47,7 @@ export function AssetCenter({
   const [showSuiteDrawer, setShowSuiteDrawer] = useState(false)
   const [showTargetDrawer, setShowTargetDrawer] = useState(false)
   const [showQaModal, setShowQaModal] = useState(false)
+  const [editingSuite, setEditingSuite] = useState<TestSuite | null>(null)
   const [editingQa, setEditingQa] = useState<GoldenQA | null>(null)
   const [editingTarget, setEditingTarget] = useState<TargetConfig | null>(null)
   const [currentSuiteId, setCurrentSuiteId] = useState('')
@@ -54,6 +58,12 @@ export function AssetCenter({
   const [suiteActiveTab, setSuiteActiveTab] = useState<'docs' | 'qa'>('qa')
   const [copiedTargetId, setCopiedTargetId] = useState('')
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string
+    description: string
+    details?: Array<{ label: string; value: string }>
+    onConfirm: () => void
+  } | null>(null)
   const [isImporting, setIsImporting] = useState(false)
   const [qaPage, setQaPage] = useState(1)
 
@@ -179,13 +189,20 @@ export function AssetCenter({
                   setShowQaModal(true)
                 }}
                 onDeleteQa={(qa) => {
-                  deleteGoldenQa.mutate(
-                    { qa_id: qa.id, suite_id: currentSuiteId },
-                    {
-                      onSuccess: () => showToast('success', 'QA 已删除'),
-                      onError: (error) => showToast('error', error.message)
+                  setConfirmDialog({
+                    title: '删除问答数据',
+                    description: '删除后该问答将无法恢复。',
+                    details: [{ label: '问答 ID', value: qa.id }],
+                    onConfirm: () => {
+                      deleteGoldenQa.mutate(
+                        { qa_id: qa.id, suite_id: currentSuiteId },
+                        {
+                          onSuccess: () => showToast('success', 'QA 已删除'),
+                          onError: (error) => showToast('error', error.message)
+                        }
+                      )
                     }
-                  )
+                  })
                 }}
               />
             ) : (
@@ -195,8 +212,16 @@ export function AssetCenter({
                   setCurrentSuiteId(suiteId)
                   onSelectedSuiteIdChange(suiteId)
                 }}
+                onEditSuite={(suite) => {
+                  setEditingSuite(suite)
+                  setShowSuiteDrawer(true)
+                }}
                 onDeleteSuite={() => {
-                  alert('演示: 删除测试集')
+                  setConfirmDialog({
+                    title: '删除测试集',
+                    description: '当前版本未接入测试集删除接口，仅演示确认框样式。',
+                    onConfirm: () => showToast('error', '删除测试集接口暂未接入')
+                  })
                 }}
               />
             )
@@ -225,13 +250,20 @@ export function AssetCenter({
                 )
               }}
               onDelete={(target) => {
-                deleteTarget.mutate(
-                  { target_id: target.id },
-                  {
-                    onSuccess: () => showToast('success', '目标环境已删除'),
-                    onError: (error) => showToast('error', error.message)
+                setConfirmDialog({
+                  title: '删除目标环境',
+                  description: '删除后该目标环境将不可恢复。',
+                  details: [{ label: '目标 ID', value: target.id }],
+                  onConfirm: () => {
+                    deleteTarget.mutate(
+                      { target_id: target.id },
+                      {
+                        onSuccess: () => showToast('success', '目标环境已删除'),
+                        onError: (error) => showToast('error', error.message)
+                      }
+                    )
                   }
-                )
+                })
               }}
             />
           )}
@@ -241,7 +273,10 @@ export function AssetCenter({
       <AssetOverlayStack
         showSuiteDrawer={showSuiteDrawer}
         setShowSuiteDrawer={setShowSuiteDrawer}
+        editingSuite={editingSuite}
+        setEditingSuite={setEditingSuite}
         createSuite={createSuite}
+        updateSuite={updateSuite}
         onSelectedSuiteIdChange={onSelectedSuiteIdChange}
         showTargetDrawer={showTargetDrawer}
         setShowTargetDrawer={setShowTargetDrawer}
@@ -258,6 +293,21 @@ export function AssetCenter({
         currentSuiteId={currentSuiteId}
         showToast={showToast}
         toast={toast}
+      />
+      <ConfirmDialog
+        open={!!confirmDialog}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description || ''}
+        details={confirmDialog?.details || []}
+        confirmText="确认删除"
+        danger
+        pending={deleteGoldenQa.isPending || deleteTarget.isPending}
+        onCancel={() => setConfirmDialog(null)}
+        onConfirm={() => {
+          if (!confirmDialog) return
+          confirmDialog.onConfirm()
+          setConfirmDialog(null)
+        }}
       />
     </div>
   )
