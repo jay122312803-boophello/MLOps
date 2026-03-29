@@ -18,6 +18,11 @@ function App() {
     createSuite,
     createTarget,
     createGoldenQa,
+    updateGoldenQa,
+    deleteGoldenQa,
+    updateTarget,
+    deleteTarget,
+    pingTarget,
     runEval,
     useSuiteQas,
     useRunSnapshots
@@ -123,6 +128,11 @@ function App() {
                 createSuite={createSuite}
                 createTarget={createTarget}
                 createGoldenQa={createGoldenQa}
+                updateGoldenQa={updateGoldenQa}
+                deleteGoldenQa={deleteGoldenQa}
+                updateTarget={updateTarget}
+                deleteTarget={deleteTarget}
+                pingTarget={pingTarget}
                 suiteQasQuery={suiteQasQuery}
                 assetSection={assetSection}
                 onSelectedSuiteIdChange={setSelectedSuite}

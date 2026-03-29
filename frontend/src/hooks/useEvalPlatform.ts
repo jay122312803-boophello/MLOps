@@ -43,10 +43,46 @@ export function useEvalPlatform() {
     }
   })
 
+  const updateGoldenQa = useMutation({
+    mutationFn: async (payload: { qa_id: string; suite_id: string; query: string; expected_answer: string }) =>
+      (await api.put<GoldenQA>(`/golden_qa/${payload.qa_id}`, { query: payload.query, expected_answer: payload.expected_answer })).data,
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['qas', variables.suite_id] })
+    }
+  })
+
+  const deleteGoldenQa = useMutation({
+    mutationFn: async (payload: { qa_id: string; suite_id: string }) =>
+      (await api.delete<{ ok: boolean }>(`/golden_qa/${payload.qa_id}`)).data,
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['qas', variables.suite_id] })
+    }
+  })
+
   const runEval = useMutation({
     mutationFn: async (payload: { suite_id: string; target_id: string; target_system_version?: string }) =>
       (await api.post<{ run_id: string; task_id: string }>('/evals/run', payload)).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs'] })
+  })
+
+  const updateTarget = useMutation({
+    mutationFn: async (payload: { target_id: string; name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }) =>
+      (await api.put<TargetConfig>(`/targets/${payload.target_id}`, {
+        name: payload.name,
+        api_url: payload.api_url,
+        auth_token: payload.auth_token,
+        schema_mapping: payload.schema_mapping
+      })).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['targets'] })
+  })
+
+  const deleteTarget = useMutation({
+    mutationFn: async (payload: { target_id: string }) => (await api.delete<{ ok: boolean }>(`/targets/${payload.target_id}`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['targets'] })
+  })
+
+  const pingTarget = useMutation({
+    mutationFn: async (payload: { target_id: string }) => (await api.post<{ ok: boolean; status_code: number }>(`/targets/${payload.target_id}/ping`)).data
   })
 
   const useSuiteQas = (suiteId: string) =>
@@ -87,7 +123,12 @@ export function useEvalPlatform() {
     createSuite,
     createTarget,
     createGoldenQa,
+    updateGoldenQa,
+    deleteGoldenQa,
     runEval,
+    updateTarget,
+    deleteTarget,
+    pingTarget,
     useSuiteQas,
     useRunSnapshots,
     useRunProcess,

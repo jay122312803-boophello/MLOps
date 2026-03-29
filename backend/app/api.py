@@ -6,6 +6,9 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 from sqlalchemy import func
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 from .database import get_session
 from .models import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot
 from .tasks import run_evaluation
@@ -44,7 +47,19 @@ class GoldenQACreate(BaseModel):
     expected_answer: str
 
 
+class GoldenQAUpdate(BaseModel):
+    query: str
+    expected_answer: str
+
+
 class TargetConfigCreate(BaseModel):
+    name: str
+    api_url: str
+    auth_token: Optional[str] = None
+    schema_mapping: dict[str, Any] = {}
+
+
+class TargetConfigUpdate(BaseModel):
     name: str
     api_url: str
     auth_token: Optional[str] = None
@@ -83,6 +98,29 @@ def get_suite_qas(suite_id: str, session: Session = Depends(get_session)):
     return session.exec(select(GoldenQA).where(GoldenQA.suite_id == suite_id)).all()
 
 
+@router.put("/golden_qa/{qa_id}", response_model=GoldenQA)
+def update_golden_qa(qa_id: str, body: GoldenQAUpdate, session: Session = Depends(get_session)):
+    qa = session.get(GoldenQA, qa_id)
+    if not qa:
+        raise HTTPException(status_code=404, detail="golden qa not found")
+    qa.query = body.query
+    qa.expected_answer = body.expected_answer
+    session.add(qa)
+    session.commit()
+    session.refresh(qa)
+    return qa
+
+
+@router.delete("/golden_qa/{qa_id}")
+def delete_golden_qa(qa_id: str, session: Session = Depends(get_session)):
+    qa = session.get(GoldenQA, qa_id)
+    if not qa:
+        raise HTTPException(status_code=404, detail="golden qa not found")
+    session.delete(qa)
+    session.commit()
+    return {"ok": True}
+
+
 @router.post("/targets/", response_model=TargetConfig)
 def create_target(body: TargetConfigCreate, session: Session = Depends(get_session)):
     target = TargetConfig(
@@ -99,6 +137,66 @@ def create_target(body: TargetConfigCreate, session: Session = Depends(get_sessi
 @router.get("/targets/", response_model=List[TargetConfig])
 def get_targets(session: Session = Depends(get_session)):
     return session.exec(select(TargetConfig)).all()
+
+
+@router.put("/targets/{target_id}", response_model=TargetConfig)
+def update_target(target_id: str, body: TargetConfigUpdate, session: Session = Depends(get_session)):
+    target = session.get(TargetConfig, target_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="target not found")
+    target.name = body.name
+    target.api_url = body.api_url
+    target.auth_token = body.auth_token
+    target.schema_mapping = body.schema_mapping
+    session.add(target)
+    session.commit()
+    session.refresh(target)
+    return target
+
+
+@router.delete("/targets/{target_id}")
+def delete_target(target_id: str, session: Session = Depends(get_session)):
+    target = session.get(TargetConfig, target_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="target not found")
+    used_count = int(
+        session.exec(select(func.count()).select_from(EvalRun).where(EvalRun.target_id == target_id)).first()
+        or 0
+    )
+    if used_count > 0:
+        raise HTTPException(status_code=409, detail="target has related evaluation runs")
+    session.delete(target)
+    session.commit()
+    return {"ok": True}
+
+
+@router.post("/targets/{target_id}/ping")
+def ping_target(target_id: str, session: Session = Depends(get_session)):
+    target = session.get(TargetConfig, target_id)
+    if not target:
+        raise HTTPException(status_code=404, detail="target not found")
+    parsed = urlparse(target.api_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="invalid target api url")
+    try:
+        req = Request(target.api_url, method="HEAD")
+        with urlopen(req, timeout=4) as resp:
+            status_code = resp.getcode() or 200
+    except HTTPError as exc:
+        if exc.code in {405, 501}:
+            try:
+                req = Request(target.api_url, method="GET")
+                with urlopen(req, timeout=4) as resp:
+                    status_code = resp.getcode() or 200
+            except Exception as err:
+                raise HTTPException(status_code=502, detail=f"ping failed: {err}") from err
+        else:
+            raise HTTPException(status_code=502, detail=f"ping failed: {exc}") from exc
+    except URLError as exc:
+        raise HTTPException(status_code=502, detail=f"ping failed: {exc.reason}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"ping failed: {exc}") from exc
+    return {"ok": True, "status_code": status_code}
 
 
 @router.post("/evals/run")

@@ -853,6 +853,32 @@ body {
   padding-left: 8px;
   padding-right: 8px;
 }
+.asset-suite-detail {
+  display: grid;
+  gap: 14px;
+}
+.asset-inline-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.asset-search-row {
+  justify-content: space-between;
+  gap: 12px;
+}
+.asset-qa-count {
+  color: var(--text-sub);
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.asset-target-list {
+  display: grid;
+  gap: 10px;
+}
+.asset-borderless-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-main);
+}
 .run-id-text {
   letter-spacing: 0.2px;
 }
