@@ -21,6 +21,9 @@ type SchedulingCenterProps = {
   createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string }, unknown>
   onOpenTraceRun: (runId: string) => void
   scheduleSection?: '解析与分块' | '检索与回答' | '沙箱管理'
+  refetchRuns?: () => void
+  refetchParseRuns?: () => void
+  refetchSandboxes?: () => void
 }
 
 
@@ -35,7 +38,10 @@ export function SchedulingCenter({
   deleteSandbox,
   createParseRun,
   onOpenTraceRun,
-  scheduleSection = '检索与回答'
+  scheduleSection = '检索与回答',
+  refetchRuns,
+  refetchParseRuns,
+  refetchSandboxes
 }: SchedulingCenterProps) {
   const [searchText, setSearchText] = useState('')
   const [runsPage, setRunsPage] = useState(1)
@@ -52,6 +58,8 @@ export function SchedulingCenter({
 
   const [showSandboxDrawer, setShowSandboxDrawer] = useState(false)
   const [activeSandboxId, setActiveSandboxId] = useState('')
+
+  const [parseSearchText, setParseSearchText] = useState('')
 
   const allRuns = useMemo(() => {
     if (!optimisticRun) return runs
@@ -75,7 +83,7 @@ export function SchedulingCenter({
   const filteredRuns = useMemo(() => {
     const keyword = searchText.trim().toLowerCase()
     if (!keyword) return allRuns
-    return allRuns.filter((run) => {
+    return (allRuns || []).filter((run) => {
       const runId = run.run_id?.toLowerCase() || ''
       const status = run.status?.toLowerCase() || ''
       return runId.includes(keyword) || status.includes(keyword)
@@ -123,16 +131,27 @@ export function SchedulingCenter({
     }
   }, [runsPage, runsTotalPages])
 
+  useEffect(() => {
+    if (scheduleSection === '检索与回答') refetchRuns?.()
+    if (scheduleSection === '解析与分块') refetchParseRuns?.()
+    if (scheduleSection === '沙箱管理') refetchSandboxes?.()
+  }, [scheduleSection, refetchRuns, refetchParseRuns, refetchSandboxes])
+
   const [sandboxSearchText, setSandboxSearchText] = useState('')
   const [sandboxStatusFilter, setSandboxStatusFilter] = useState('all')
 
   const filteredSandboxes = useMemo(() => {
-    return sandboxes.filter(sb => {
+    return (sandboxes || []).filter(sb => {
       const matchText = sandboxSearchText ? (sb.id.includes(sandboxSearchText) || (targetNameMap[sb.target_id] || '').includes(sandboxSearchText)) : true
       const matchStatus = sandboxStatusFilter === 'all' ? true : sb.status === sandboxStatusFilter
       return matchText && matchStatus
     })
   }, [sandboxes, sandboxSearchText, sandboxStatusFilter, targetNameMap])
+
+  const filteredParseRuns = useMemo(() => {
+    if (!parseSearchText.trim()) return parseRuns
+    return (parseRuns || []).filter((pr) => pr.id.includes(parseSearchText.trim()))
+  }, [parseRuns, parseSearchText])
 
   if (scheduleSection === '沙箱管理') {
     return (
@@ -175,11 +194,13 @@ export function SchedulingCenter({
         <ParseRunsSection
           suites={suites}
           targets={targets}
-          parseRuns={parseRuns}
+          parseRuns={filteredParseRuns}
           draftSuiteId={draftSuiteId}
           draftTargetId={draftTargetId}
           setDraftSuiteId={setDraftSuiteId}
           setDraftTargetId={setDraftTargetId}
+          parseSearchText={parseSearchText}
+          setParseSearchText={setParseSearchText}
           createParsePending={createParseRun.isPending}
           onCreateParse={() => {
             if (!draftSuiteId || !draftTargetId) return alert('请先选择测试集和目标环境')

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AssetCenter } from './pages/AssetCenter'
 import { SchedulingCenter } from './pages/SchedulingCenter'
 import { Dashboard } from './pages/Dashboard'
@@ -6,10 +7,8 @@ import { useEvalPlatform } from './services/evalService'
 import { MainLayout } from './layouts/MainLayout'
 
 function App() {
-  const [activeMenu, setActiveMenu] = useState<'总览大屏' | '调度中心' | '评测资源' | null>('调度中心')
-  const [assetSection, setAssetSection] = useState<'测试集' | '目标环境'>('测试集')
-  const [scheduleSection, setScheduleSection] = useState<'解析与分块' | '检索与回答' | '沙箱管理'>('检索与回答')
   const [selectedSuite, setSelectedSuite] = useState('')
+  const location = useLocation()
 
   const {
     suitesQuery,
@@ -36,53 +35,116 @@ function App() {
   const suiteQasQuery = useSuiteQas(selectedSuite)
   const suiteDocsQuery = useSuiteDocs(selectedSuite)
 
+  useEffect(() => {
+    if (location.pathname.startsWith('/asset')) {
+      suitesQuery.refetch()
+      targetsQuery.refetch()
+      return
+    }
+    if (location.pathname === '/scheduling/eval') {
+      sandboxesQuery.refetch()
+    }
+  }, [location.pathname, suitesQuery, targetsQuery, sandboxesQuery])
+
   return (
-    <MainLayout
-      activeMenu={activeMenu}
-      setActiveMenu={setActiveMenu}
-      assetSection={assetSection}
-      setAssetSection={setAssetSection}
-      scheduleSection={scheduleSection}
-      setScheduleSection={setScheduleSection}
-    >
-      {activeMenu === '评测资源' ? (
-        <AssetCenter
-          suites={suitesQuery.data || []}
-          targets={targetsQuery.data || []}
-          createSuite={createSuite}
-          createTarget={createTarget}
-          createGoldenQa={createGoldenQa}
-          updateGoldenQa={updateGoldenQa}
-          deleteGoldenQa={deleteGoldenQa}
-          updateTarget={updateTarget}
-          deleteTarget={deleteTarget}
-          pingTarget={pingTarget}
-          suiteQasQuery={suiteQasQuery}
-          suiteDocsQuery={suiteDocsQuery}
-          assetSection={assetSection}
-          onSelectedSuiteIdChange={setSelectedSuite}
-        />
-      ) : null}
+    <MainLayout>
+      <Routes>
+        <Route path="/" element={<Navigate to="/scheduling/eval" replace />} />
+        
+        <Route path="/dashboard" element={<Dashboard />} />
 
-      {activeMenu === '调度中心' ? (
-        <SchedulingCenter
-          suites={suitesQuery.data || []}
-          targets={targetsQuery.data || []}
-          runs={runsQuery.data || []}
-          sandboxes={sandboxesQuery.data || []}
-          parseRuns={parseRunsQuery.data || []}
-          runEval={runEval}
-          deleteRun={deleteRun}
-          deleteSandbox={deleteSandbox}
-          createParseRun={createParseRun}
-          scheduleSection={scheduleSection}
-          onOpenTraceRun={() => {
-            setActiveMenu('调度中心')
-          }}
-        />
-      ) : null}
+        <Route path="/scheduling/parse" element={
+          <SchedulingCenter
+            suites={suitesQuery.data || []}
+            targets={targetsQuery.data || []}
+            runs={runsQuery.data || []}
+            sandboxes={sandboxesQuery.data || []}
+            parseRuns={parseRunsQuery.data || []}
+            runEval={runEval}
+            deleteRun={deleteRun}
+            deleteSandbox={deleteSandbox}
+            createParseRun={createParseRun}
+            scheduleSection="解析与分块"
+            refetchRuns={runsQuery.refetch}
+            refetchParseRuns={parseRunsQuery.refetch}
+            refetchSandboxes={sandboxesQuery.refetch}
+            onOpenTraceRun={() => {}}
+          />
+        } />
+        <Route path="/scheduling/eval" element={
+          <SchedulingCenter
+            suites={suitesQuery.data || []}
+            targets={targetsQuery.data || []}
+            runs={runsQuery.data || []}
+            sandboxes={sandboxesQuery.data || []}
+            parseRuns={parseRunsQuery.data || []}
+            runEval={runEval}
+            deleteRun={deleteRun}
+            deleteSandbox={deleteSandbox}
+            createParseRun={createParseRun}
+            scheduleSection="检索与回答"
+            refetchRuns={runsQuery.refetch}
+            refetchParseRuns={parseRunsQuery.refetch}
+            refetchSandboxes={sandboxesQuery.refetch}
+            onOpenTraceRun={() => {}}
+          />
+        } />
+        <Route path="/scheduling/sandbox" element={
+          <SchedulingCenter
+            suites={suitesQuery.data || []}
+            targets={targetsQuery.data || []}
+            runs={runsQuery.data || []}
+            sandboxes={sandboxesQuery.data || []}
+            parseRuns={parseRunsQuery.data || []}
+            runEval={runEval}
+            deleteRun={deleteRun}
+            deleteSandbox={deleteSandbox}
+            createParseRun={createParseRun}
+            scheduleSection="沙箱管理"
+            refetchRuns={runsQuery.refetch}
+            refetchParseRuns={parseRunsQuery.refetch}
+            refetchSandboxes={sandboxesQuery.refetch}
+            onOpenTraceRun={() => {}}
+          />
+        } />
 
-      {activeMenu === '总览大屏' ? <Dashboard /> : null}
+        <Route path="/asset/suite" element={
+          <AssetCenter
+            suites={suitesQuery.data || []}
+            targets={targetsQuery.data || []}
+            createSuite={createSuite}
+            createTarget={createTarget}
+            createGoldenQa={createGoldenQa}
+            updateGoldenQa={updateGoldenQa}
+            deleteGoldenQa={deleteGoldenQa}
+            updateTarget={updateTarget}
+            deleteTarget={deleteTarget}
+            pingTarget={pingTarget}
+            suiteQasQuery={suiteQasQuery}
+            suiteDocsQuery={suiteDocsQuery}
+            assetSection="测试集"
+            onSelectedSuiteIdChange={setSelectedSuite}
+          />
+        } />
+        <Route path="/asset/target" element={
+          <AssetCenter
+            suites={suitesQuery.data || []}
+            targets={targetsQuery.data || []}
+            createSuite={createSuite}
+            createTarget={createTarget}
+            createGoldenQa={createGoldenQa}
+            updateGoldenQa={updateGoldenQa}
+            deleteGoldenQa={deleteGoldenQa}
+            updateTarget={updateTarget}
+            deleteTarget={deleteTarget}
+            pingTarget={pingTarget}
+            suiteQasQuery={suiteQasQuery}
+            suiteDocsQuery={suiteDocsQuery}
+            assetSection="目标环境"
+            onSelectedSuiteIdChange={setSelectedSuite}
+          />
+        } />
+      </Routes>
     </MainLayout>
   )
 }

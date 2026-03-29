@@ -1,5 +1,6 @@
 import { UiSelect } from '../UiSelect'
 import { SuiteSelect } from '../shared/SuiteSelect'
+import { SearchInput } from '../shared/SearchInput'
 
 type ParseRunsSectionProps = {
   suites: { id: string; name: string }[]
@@ -9,6 +10,8 @@ type ParseRunsSectionProps = {
   draftTargetId: string
   setDraftSuiteId: (value: string) => void
   setDraftTargetId: (value: string) => void
+  parseSearchText: string
+  setParseSearchText: (value: string) => void
   createParsePending: boolean
   onCreateParse: () => void
   onOpenParseSnapshot: (runId: string) => void
@@ -22,6 +25,8 @@ export function ParseRunsSection({
   draftTargetId,
   setDraftSuiteId,
   setDraftTargetId,
+  parseSearchText,
+  setParseSearchText,
   createParsePending,
   onCreateParse,
   onOpenParseSnapshot
@@ -30,6 +35,11 @@ export function ParseRunsSection({
     <div className="panel-frame scheduling-panel-shell">
       <div className="asset-toolbar">
         <div className="asset-toolbar-left">
+          <SearchInput
+            value={parseSearchText}
+            onChange={setParseSearchText}
+            placeholder="搜索解析任务 ID..."
+          />
           <SuiteSelect
             className="asset-filter-select"
             value={draftSuiteId}

@@ -1,44 +1,55 @@
-import React from 'react'
+import React, { useMemo } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 
 interface MainLayoutProps {
   children: React.ReactNode
-  activeMenu: '总览大屏' | '调度中心' | '评测资源' | null
-  setActiveMenu: (val: '总览大屏' | '调度中心' | '评测资源' | null) => void
-  assetSection: '测试集' | '目标环境'
-  setAssetSection: (val: '测试集' | '目标环境') => void
-  scheduleSection: '解析与分块' | '检索与回答' | '沙箱管理'
-  setScheduleSection: (val: '解析与分块' | '检索与回答' | '沙箱管理') => void
 }
 
-export const MainLayout: React.FC<MainLayoutProps> = ({
-  children,
-  activeMenu,
-  setActiveMenu,
-  assetSection,
-  setAssetSection,
-  scheduleSection,
-  setScheduleSection
-}) => {
+export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const { user } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  const pathname = location.pathname
+
+  const activeMenu = useMemo(() => {
+    if (pathname.startsWith('/dashboard')) return '总览大屏'
+    if (pathname.startsWith('/scheduling')) return '调度中心'
+    if (pathname.startsWith('/asset')) return '评测资源'
+    return null
+  }, [pathname])
+
+  const assetSection = useMemo(() => {
+    if (pathname.includes('/asset/suite')) return '测试集'
+    if (pathname.includes('/asset/target')) return '目标环境'
+    return null
+  }, [pathname])
+
+  const scheduleSection = useMemo(() => {
+    if (pathname.includes('/scheduling/parse')) return '解析与分块'
+    if (pathname.includes('/scheduling/eval')) return '检索与回答'
+    if (pathname.includes('/scheduling/sandbox')) return '沙箱管理'
+    return null
+  }, [pathname])
 
   const menuItems = [
-    { key: '总览大屏', icon: 'fa-solid fa-chart-line' },
+    { key: '总览大屏', icon: 'fa-solid fa-chart-line', path: '/dashboard' },
     {
       key: '调度中心',
       icon: 'fa-solid fa-robot',
       children: [
-        { key: '解析与分块', icon: 'fa-solid fa-scissors' },
-        { key: '检索与回答', icon: 'fa-solid fa-bullseye' },
-        { key: '沙箱管理', icon: 'fa-solid fa-box-open' }
+        { key: '解析与分块', icon: 'fa-solid fa-scissors', path: '/scheduling/parse' },
+        { key: '检索与回答', icon: 'fa-solid fa-bullseye', path: '/scheduling/eval' },
+        { key: '沙箱管理', icon: 'fa-solid fa-box-open', path: '/scheduling/sandbox' }
       ]
     },
     {
       key: '评测资源',
       icon: 'fa-solid fa-layer-group',
       children: [
-        { key: '测试集', icon: 'fa-regular fa-file-lines' },
-        { key: '目标环境', icon: 'fa-solid fa-plug-circle-bolt' }
+        { key: '测试集', icon: 'fa-regular fa-file-lines', path: '/asset/suite' },
+        { key: '目标环境', icon: 'fa-solid fa-plug-circle-bolt', path: '/asset/target' }
       ]
     }
   ]
@@ -56,10 +67,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
               <div
                 className={`menu-item ${activeMenu === item.key ? 'active' : ''}`}
                 onClick={() => {
-                  if (activeMenu === item.key) {
-                    setActiveMenu(null)
-                  } else {
-                    setActiveMenu(item.key as any)
+                  if (item.path) {
+                    navigate(item.path)
+                  } else if (item.children) {
+                    // Navigate to the first child by default when clicking parent
+                    navigate(item.children[0].path)
                   }
                 }}
               >
@@ -83,10 +95,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                   <div
                     key={sub.key}
                     className={`submenu-item ${assetSection === sub.key ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveMenu('评测资源')
-                      setAssetSection(sub.key as any)
-                    }}
+                    onClick={() => navigate(sub.path)}
                   >
                     <i className={sub.icon} />
                     <span>{sub.key}</span>
@@ -100,10 +109,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                   <div
                     key={sub.key}
                     className={`submenu-item ${scheduleSection === sub.key ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveMenu('调度中心')
-                      setScheduleSection(sub.key as any)
-                    }}
+                    onClick={() => navigate(sub.path)}
                   >
                     <i className={sub.icon} />
                     <span>{sub.key}</span>
@@ -129,7 +135,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
             <div className="breadcrumb">
               <span>MLOps Eval</span>
               <span>/</span>
-              <span className="current">{activeMenu || '欢迎'}</span>
+              <span className="current">{scheduleSection || assetSection || activeMenu || '欢迎'}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <button className="btn btn-ghost"><i className="fa-regular fa-bell" /></button>

@@ -8,6 +8,7 @@ import './styles/app.components.core.css'
 import './styles/app.components.ext.css'
 import './styles/app.pages.asset.css'
 import './styles/app.pages.scheduling.css'
+import { BrowserRouter } from 'react-router-dom'
 import App from './App.tsx'
 import { AuthProvider } from './contexts/AuthContext.tsx'
 
@@ -16,9 +17,11 @@ const queryClient = new QueryClient()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
       <AuthProvider>
         <App />
       </AuthProvider>
+      </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,
 )

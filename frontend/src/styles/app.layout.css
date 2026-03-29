@@ -211,12 +211,12 @@
 .scroll-inner { width: 100%; max-width: var(--content-max); margin: 0 auto; padding: 0 32px; position: relative; z-index: 1; }
 .panel-canvas {
   background: transparent;
-  margin: 0 -32px;
-  padding: clamp(18px, 2.4vw, 32px) 32px;
+  padding: clamp(18px, 2.4vw, 32px) 0;
   min-height: calc(100vh - 64px - 48px);
   display: flex;
+  width: 100%;
 }
-.panel-frame { background: rgba(255,255,255,0.88); border: 1px solid rgba(226,232,240,0.95); border-radius: 14px; box-shadow: 0 10px 26px rgba(15,23,42,0.08); padding: clamp(18px, 2.2vw, 24px); max-width: var(--content-max); margin: 0 auto; width: 100%; display: flex; flex-direction: column; backdrop-filter: blur(10px); }
+.panel-frame { background: rgba(255,255,255,0.88); border: 1px solid rgba(226,232,240,0.95); border-radius: 14px; box-shadow: 0 10px 26px rgba(15,23,42,0.08); padding: clamp(18px, 2.2vw, 24px); width: 100%; display: flex; flex-direction: column; backdrop-filter: blur(10px); }
 .panel-body { margin-top: 24px; flex: 1; min-height: 0; }
 .panel-pager { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; color: var(--text-sub); font-size: 13px; }
 .panel-pager-right { display: flex; align-items: center; gap: 6px; }

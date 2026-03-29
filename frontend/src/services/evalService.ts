@@ -20,7 +20,7 @@ export function useEvalPlatform() {
   const runsQuery = useQuery({
     queryKey: ['runs'],
     queryFn: async () => (await api.get<EvalRun[]>('/evals/runs')).data,
-    refetchInterval: 2000
+    refetchInterval: 10000
   })
 
   const createSuite = useMutation({
@@ -148,7 +148,7 @@ export function useEvalPlatform() {
   const parseRunsQuery = useQuery({
     queryKey: ['parse-runs'],
     queryFn: async () => (await api.get<any[]>('/parse-runs')).data,
-    refetchInterval: 2000
+    refetchInterval: 10000
   })
 
   const createParseRun = useMutation({
