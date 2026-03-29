@@ -226,6 +226,19 @@ def get_run_snapshots(run_id: str, session: Session = Depends(get_session)):
     return session.exec(select(TraceSnapshot).where(TraceSnapshot.run_id == run_id)).all()
 
 
+@router.delete("/evals/runs/{run_id}")
+def delete_eval_run(run_id: str, session: Session = Depends(get_session)):
+    run = session.get(EvalRun, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="run not found")
+    snapshots = session.exec(select(TraceSnapshot).where(TraceSnapshot.run_id == run_id)).all()
+    for snapshot in snapshots:
+        session.delete(snapshot)
+    session.delete(run)
+    session.commit()
+    return {"ok": True}
+
+
 @router.get("/assets/bootstrap")
 def get_assets_bootstrap(session: Session = Depends(get_session)):
     suites = session.exec(select(TestSuite)).all()

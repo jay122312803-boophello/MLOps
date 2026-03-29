@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
 import type { GoldenQA, TargetConfig, TestSuite } from '../types/eval'
+import { UiSelect } from '../components/UiSelect'
 
 type AssetCenterProps = {
   suites: TestSuite[]
@@ -41,8 +42,12 @@ export function AssetCenter({
   const [editingTargetId, setEditingTargetId] = useState('')
   const [currentSuiteId, setCurrentSuiteId] = useState('')
   const [qaSearchText, setQaSearchText] = useState('')
+  const [assetSearchText, setAssetSearchText] = useState('')
+  const [suiteFilterMode, setSuiteFilterMode] = useState('all')
+  const [targetFilterMode, setTargetFilterMode] = useState('all')
   const [copiedTargetId, setCopiedTargetId] = useState('')
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [qaPage, setQaPage] = useState(1)
   const [suiteName, setSuiteName] = useState('Phase1 混淆测试集')
   const [suiteDescription, setSuiteDescription] = useState('用于评估高混淆知识库的基准测试集')
   const [suiteUploadFiles, setSuiteUploadFiles] = useState('')
@@ -64,11 +69,48 @@ export function AssetCenter({
 
   const currentSuite = useMemo(() => suites.find((item) => item.id === currentSuiteId), [suites, currentSuiteId])
   const qaRows = suiteQasQuery.data || []
+  const filteredSuites = useMemo(() => {
+    const keyword = assetSearchText.trim().toLowerCase()
+    return suites.filter((suite) => {
+      const matchSearch = !keyword || `${suite.name} ${suite.description || ''}`.toLowerCase().includes(keyword)
+      if (!matchSearch) return false
+      if (suiteFilterMode === 'with_description') return !!suite.description?.trim()
+      if (suiteFilterMode === 'without_description') return !suite.description?.trim()
+      return true
+    })
+  }, [suites, assetSearchText, suiteFilterMode])
+  const filteredTargets = useMemo(() => {
+    const keyword = assetSearchText.trim().toLowerCase()
+    return targets.filter((target) => {
+      const matchSearch = !keyword || `${target.name} ${target.api_url}`.toLowerCase().includes(keyword)
+      if (!matchSearch) return false
+      if (targetFilterMode === 'configured') return !!target.auth_token
+      if (targetFilterMode === 'not_configured') return !target.auth_token
+      return true
+    })
+  }, [targets, assetSearchText, targetFilterMode])
   const filteredQas = useMemo(() => {
     const keyword = qaSearchText.trim().toLowerCase()
     if (!keyword) return qaRows
     return qaRows.filter((qa) => qa.query.toLowerCase().includes(keyword))
   }, [qaRows, qaSearchText])
+  const qaPageSize = 10
+  const qaTotal = filteredQas.length
+  const qaTotalPages = Math.max(1, Math.ceil(qaTotal / qaPageSize))
+  const qaPageRows = useMemo(() => {
+    const start = (qaPage - 1) * qaPageSize
+    return filteredQas.slice(start, start + qaPageSize)
+  }, [filteredQas, qaPage])
+
+  useEffect(() => {
+    setQaPage(1)
+  }, [qaSearchText, currentSuiteId])
+
+  useEffect(() => {
+    if (qaPage > qaTotalPages) {
+      setQaPage(qaTotalPages)
+    }
+  }, [qaPage, qaTotalPages])
 
   const showToast = (type: 'success' | 'error', message: string) => {
     setToast({ type, message })
@@ -78,76 +120,92 @@ export function AssetCenter({
   return (
     <div className="panel-canvas">
       <div className="panel-frame">
-        <div className="page-head">
-          <div className="page-head-left">
-            <div className="page-title-row">
-              <h1 className="page-title">资产中心</h1>
+        {!(assetSection === '测试集' && currentSuiteId) ? (
+          <div className="asset-toolbar">
+            <div className="asset-toolbar-left">
+              <div className="search-box asset-search-box">
+                <i className="fa-solid fa-magnifying-glass" />
+                <input
+                  className="search-input"
+                  style={{ border: 0, outline: 'none', width: '100%', background: 'transparent' }}
+                  placeholder={assetSection === '测试集' ? '搜索测试集名称/描述' : '搜索目标环境/API URL'}
+                  value={assetSearchText}
+                  onChange={(e) => setAssetSearchText(e.target.value)}
+                />
+              </div>
+              {assetSection === '测试集' ? (
+                <UiSelect
+                  value={suiteFilterMode}
+                  onChange={setSuiteFilterMode}
+                  className="asset-filter-select"
+                  options={[
+                    { value: 'all', label: '全部测试集' },
+                    { value: 'with_description', label: '仅含描述' },
+                    { value: 'without_description', label: '仅无描述' }
+                  ]}
+                />
+              ) : (
+                <UiSelect
+                  value={targetFilterMode}
+                  onChange={setTargetFilterMode}
+                  className="asset-filter-select"
+                  options={[
+                    { value: 'all', label: '全部状态' },
+                    { value: 'configured', label: 'Token 已配置' },
+                    { value: 'not_configured', label: 'Token 未配置' }
+                  ]}
+                />
+              )}
             </div>
-            <div style={{ color: 'var(--text-sub)', fontSize: 14 }}>维护测试资产与目标系统配置，采用列表 + 抽屉的流畅操作方式</div>
+            <div className="asset-toolbar-right">
+              {assetSection === '测试集' ? (
+                <button className="btn btn-primary" onClick={() => setShowSuiteDrawer(true)}>
+                  <i className="fa-solid fa-plus" />
+                  创建新实例
+                </button>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setEditingTargetId('')
+                    setTargetName('RAG 容器直连')
+                    setTargetApiUrl('http://mock-rag.local/api')
+                    setTargetToken('')
+                    setMappingText('{\n  "answer_path": "$.answer",\n  "chunks_path": "$.chunks[*]"\n}')
+                    setShowTargetDrawer(true)
+                  }}
+                >
+                  <i className="fa-solid fa-plus" />
+                  创建新实例
+                </button>
+              )}
+            </div>
           </div>
-          <div className="page-actions">
-            {assetSection === '测试集' ? (
-              <button className="btn btn-primary" onClick={() => setShowSuiteDrawer(true)}>
-                <i className="fa-solid fa-plus" />
-                新建测试集
-              </button>
-            ) : (
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  setEditingTargetId('')
-                  setTargetName('RAG 容器直连')
-                  setTargetApiUrl('http://mock-rag.local/api')
-                  setTargetToken('')
-                  setMappingText('{\n  "answer_path": "$.answer",\n  "chunks_path": "$.chunks[*]"\n}')
-                  setShowTargetDrawer(true)
-                }}
-              >
-                <i className="fa-solid fa-plus" />
-                新建目标环境
-              </button>
-            )}
-          </div>
-        </div>
+        ) : null}
 
         <div className="panel-body">
           {assetSection === '测试集' ? (
             currentSuiteId ? (
               <div className="asset-suite-detail">
-                <div className="page-head" style={{ marginBottom: 14 }}>
+                <div className="page-head asset-detail-head" style={{ marginBottom: 10 }}>
                   <div className="page-head-left">
                     <div className="page-title-row">
                       <button
-                        className="btn btn-ghost btn-sm"
+                        className="btn btn-ghost btn-sm asset-back-btn"
                         onClick={() => {
                           setCurrentSuiteId('')
                           onSelectedSuiteIdChange('')
                         }}
                       >
                         <i className="fa-solid fa-arrow-left" />
-                        返回列表
                       </button>
-                      <h2 style={{ margin: 0, fontSize: 18 }}>{currentSuite?.name || '测试集详情'}</h2>
+                      <h2
+                        style={{ margin: 0, fontSize: 18 }}
+                        title={currentSuite?.description || '暂无描述'}
+                      >
+                        {currentSuite?.name || '测试集详情'}
+                      </h2>
                     </div>
-                    <div style={{ color: 'var(--text-sub)', fontSize: 13 }}>{currentSuite?.description || '暂无描述'}</div>
-                  </div>
-                  <div className="page-actions asset-inline-actions">
-                    <button className="btn btn-primary" onClick={() => uploadInputRef.current?.click()}>
-                      <i className="fa-solid fa-file-arrow-up" />
-                      批量导入 Excel/CSV
-                    </button>
-                    <button
-                      className="btn btn-outline"
-                      onClick={() => {
-                        setEditingQa(null)
-                        setQaQuery('')
-                        setQaAnswer('')
-                        setShowQaModal(true)
-                      }}
-                    >
-                      <i className="fa-solid fa-plus" />
-                      单条添加
-                    </button>
                   </div>
                 </div>
                 <input
@@ -162,9 +220,8 @@ export function AssetCenter({
                     e.target.value = ''
                   }}
                 />
-                <div className="scheduling-search-row asset-search-row">
-                  <div className="asset-qa-count">总数：{qaRows.length}</div>
-                  <div className="scheduling-search-box">
+                <div className="asset-detail-toolbar">
+                  <div className="search-box asset-search-box">
                     <i className="fa-solid fa-magnifying-glass" />
                     <input
                       className="search-input"
@@ -174,64 +231,98 @@ export function AssetCenter({
                       onChange={(e) => setQaSearchText(e.target.value)}
                     />
                   </div>
+                  <div className="asset-inline-actions">
+                    <button className="btn btn-primary asset-action-btn" onClick={() => uploadInputRef.current?.click()}>
+                      <i className="fa-solid fa-file-arrow-up" />
+                      批量导入 Excel/CSV
+                    </button>
+                    <button
+                      className="btn btn-outline asset-action-btn"
+                      onClick={() => {
+                        setEditingQa(null)
+                        setQaQuery('')
+                        setQaAnswer('')
+                        setShowQaModal(true)
+                      }}
+                    >
+                      <i className="fa-solid fa-plus" />
+                      单条添加
+                    </button>
+                  </div>
                 </div>
-                <div className="table-scroll">
-                  <table className="history-dense-table scheduling-dense-table">
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: 'left', padding: '8px 6px', width: 80 }}>序号</th>
-                        <th style={{ textAlign: 'left', padding: '8px 6px' }}>Query</th>
-                        <th style={{ textAlign: 'left', padding: '8px 6px' }}>标准答案</th>
-                        <th style={{ textAlign: 'left', padding: '8px 6px', width: 120 }}>操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredQas.map((qa, index) => (
-                        <tr key={qa.id}>
-                          <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }} className="monitor-cell-mono">
-                            {index + 1}/{qaRows.length}
-                          </td>
-                          <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>{qa.query}</td>
-                          <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)', color: 'var(--text-sub)' }}>{qa.expected_answer}</td>
-                          <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                            <div className="row-actions">
-                              <button
-                                className="btn history-action-btn primary"
-                                onClick={() => {
-                                  setEditingQa(qa)
-                                  setQaQuery(qa.query)
-                                  setQaAnswer(qa.expected_answer)
-                                  setShowQaModal(true)
-                                }}
-                              >
-                                <i className="fa-solid fa-pen" />
-                              </button>
-                              <button
-                                className="btn history-action-btn danger"
-                                disabled={deleteGoldenQa.isPending}
-                                onClick={() => {
-                                  deleteGoldenQa.mutate(
-                                    { qa_id: qa.id, suite_id: currentSuiteId },
-                                    {
-                                      onSuccess: () => showToast('success', 'QA 已删除'),
-                                      onError: (error) => showToast('error', error.message)
-                                    }
-                                  )
-                                }}
-                              >
-                                <i className="fa-solid fa-trash" />
-                              </button>
-                            </div>
-                          </td>
+                <div className="asset-qa-table-zone">
+                  <div className="asset-table-wrap table-scroll">
+                    <table className="asset-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: '10%' }}>序号</th>
+                          <th style={{ width: '40%' }}>Query</th>
+                          <th style={{ width: '40%' }}>标准答案</th>
+                          <th style={{ width: '10%' }}>操作</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {qaPageRows.map((qa, index) => (
+                          <tr key={qa.id}>
+                            <td style={{ fontWeight: 600 }}>
+                              {(qaPage - 1) * qaPageSize + index + 1}/{qaTotal}
+                            </td>
+                            <td style={{ fontWeight: 600, color: '#0f172a' }}>{qa.query}</td>
+                            <td style={{ color: '#64748b' }}>{qa.expected_answer}</td>
+                            <td>
+                              <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
+                                <button
+                                  className="asset-icon-btn primary"
+                                  data-tooltip="编辑"
+                                  onClick={() => {
+                                    setEditingQa(qa)
+                                    setQaQuery(qa.query)
+                                    setQaAnswer(qa.expected_answer)
+                                    setShowQaModal(true)
+                                  }}
+                                >
+                                  <i className="fa-solid fa-pen-to-square" />
+                                </button>
+                                <button
+                                  className="asset-icon-btn danger"
+                                  data-tooltip="删除"
+                                  disabled={deleteGoldenQa.isPending}
+                                  onClick={() => {
+                                    deleteGoldenQa.mutate(
+                                      { qa_id: qa.id, suite_id: currentSuiteId },
+                                      {
+                                        onSuccess: () => showToast('success', 'QA 已删除'),
+                                        onError: (error) => showToast('error', error.message)
+                                      }
+                                    )
+                                  }}
+                                >
+                                  <i className="fa-solid fa-trash-can" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="panel-pager">
+                    <span>共 {qaTotal} 条</span>
+                    <div className="panel-pager-right">
+                      <button className="btn btn-ghost btn-sm" disabled={qaPage <= 1} onClick={() => setQaPage((v) => Math.max(1, v - 1))}>
+                        <i className="fa-solid fa-chevron-left" />
+                      </button>
+                      <span className="panel-page-num">{qaPage}/{qaTotalPages}</span>
+                      <button className="btn btn-ghost btn-sm" disabled={qaPage >= qaTotalPages} onClick={() => setQaPage((v) => Math.min(qaTotalPages, v + 1))}>
+                        <i className="fa-solid fa-chevron-right" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : (
               <div className="grid-servers">
-                {suites.map((suite) => (
+                {filteredSuites.map((suite) => (
                   <div
                     key={suite.id}
                     className="card server-card"
@@ -251,9 +342,8 @@ export function AssetCenter({
                   >
                     <div className="server-icon"><i className="fa-solid fa-flask-vial" /></div>
                     <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                      <span>{suite.name}</span>
+                      <span title={suite.description || '暂无描述'}>{suite.name}</span>
                     </div>
-                    <div style={{ color: 'var(--text-sub)', fontSize: 13, marginBottom: 8 }}>{suite.description || '暂无描述'}</div>
                     <div style={{ color: 'var(--text-sub)', fontSize: 12 }}>
                       QA 数量：进入详情查看
                     </div>
@@ -267,45 +357,50 @@ export function AssetCenter({
           ) : (
             <div className="asset-target-list">
               <div className="asset-borderless-title">目标环境列表</div>
-              <div className="table-scroll">
-                <table className="history-dense-table scheduling-dense-table">
+              <div className="asset-table-wrap table-scroll">
+                <table className="asset-table">
                   <thead>
                     <tr>
-                      <th style={{ textAlign: 'left', padding: '8px 6px' }}>名称</th>
-                      <th style={{ textAlign: 'left', padding: '8px 6px' }}>API URL</th>
-                      <th style={{ textAlign: 'left', padding: '8px 6px' }}>Token</th>
-                      <th style={{ textAlign: 'left', padding: '8px 6px' }}>Schema 字段数</th>
-                      <th style={{ textAlign: 'left', padding: '8px 6px' }}>操作</th>
+                      <th style={{ width: '20%' }}>名称</th>
+                      <th style={{ width: '35%' }}>API URL</th>
+                      <th style={{ width: '15%' }}>Token</th>
+                      <th style={{ width: '15%' }}>Schema 字段数</th>
+                      <th style={{ width: '15%' }}>操作</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {targets.map((target) => (
+                    {filteredTargets.map((target) => (
                       <tr key={target.id}>
-                        <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>{target.name}</td>
-                        <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }} className="monitor-cell-mono">
-                          <span>{target.api_url}</span>
-                          <button
-                            className="copy-run-btn"
-                            onClick={async () => {
-                              await navigator.clipboard.writeText(target.api_url)
-                              setCopiedTargetId(target.id)
-                              setTimeout(() => setCopiedTargetId(''), 1200)
-                            }}
-                          >
-                            {copiedTargetId === target.id ? '已复制' : '复制'}
-                          </button>
+                        <td style={{ fontWeight: 600, color: '#0f172a' }}>{target.name}</td>
+                        <td style={{ color: '#94a3b8' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span>{target.api_url}</span>
+                            <button
+                              className="asset-icon-btn"
+                              style={{ width: 24, height: 24, fontSize: 12 }}
+                              data-tooltip="复制"
+                              onClick={async () => {
+                                await navigator.clipboard.writeText(target.api_url)
+                                setCopiedTargetId(target.id)
+                                setTimeout(() => setCopiedTargetId(''), 1200)
+                              }}
+                            >
+                              <i className={copiedTargetId === target.id ? "fa-solid fa-check" : "fa-regular fa-copy"} />
+                            </button>
+                          </div>
                         </td>
-                        <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                          <span className={target.auth_token ? 'status-badge success' : 'status-badge pending'}>
-                            <span className="status-pill-dot" />
+                        <td>
+                          <span className={target.auth_token ? 'status-text success' : 'status-text pending'}>
+                            <i className={target.auth_token ? "fa-solid fa-shield-halved" : "fa-solid fa-shield"} />
                             {target.auth_token ? '已配置' : '未配置'}
                           </span>
                         </td>
-                        <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>{Object.keys(target.schema_mapping || {}).length}</td>
-                        <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                          <div className="row-actions">
+                        <td style={{ color: '#64748b' }}>{Object.keys(target.schema_mapping || {}).length}</td>
+                        <td>
+                          <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
                             <button
-                              className="btn history-action-btn primary"
+                              className="asset-icon-btn primary"
+                              data-tooltip="编辑"
                               onClick={() => {
                                 setEditingTargetId(target.id)
                                 setTargetName(target.name)
@@ -315,10 +410,11 @@ export function AssetCenter({
                                 setShowTargetDrawer(true)
                               }}
                             >
-                              <i className="fa-solid fa-pen" />
+                              <i className="fa-solid fa-pen-to-square" />
                             </button>
                             <button
-                              className="btn history-action-btn warning"
+                              className="asset-icon-btn warning"
+                              data-tooltip="测试连通性"
                               disabled={pingTarget.isPending}
                               onClick={() => {
                                 pingTarget.mutate(
@@ -333,7 +429,8 @@ export function AssetCenter({
                               <i className="fa-solid fa-bolt" />
                             </button>
                             <button
-                              className="btn history-action-btn danger"
+                              className="asset-icon-btn danger"
+                              data-tooltip="删除"
                               disabled={deleteTarget.isPending}
                               onClick={() => {
                                 deleteTarget.mutate(
@@ -345,7 +442,7 @@ export function AssetCenter({
                                 )
                               }}
                             >
-                              <i className="fa-solid fa-trash" />
+                              <i className="fa-solid fa-trash-can" />
                             </button>
                           </div>
                         </td>

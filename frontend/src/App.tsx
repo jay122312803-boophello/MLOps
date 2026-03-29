@@ -24,6 +24,7 @@ function App() {
     deleteTarget,
     pingTarget,
     runEval,
+    deleteRun,
     useSuiteQas,
     useRunSnapshots
   } = useEvalPlatform()
@@ -145,6 +146,7 @@ function App() {
                 targets={targetsQuery.data || []}
                 runs={runsQuery.data || []}
                 runEval={runEval}
+                deleteRun={deleteRun}
                 selectedSuiteId={selectedSuite}
                 selectedTargetId={selectedTarget}
                 onSelectedSuiteIdChange={setSelectedSuite}

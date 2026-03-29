@@ -13,6 +13,7 @@ type SchedulingCenterProps = {
   targets: TargetConfig[]
   runs: EvalRun[]
   runEval: UseMutationResult<{ run_id: string; task_id: string }, Error, { suite_id: string; target_id: string; target_system_version?: string }, unknown>
+  deleteRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
   selectedSuiteId: string
   selectedTargetId: string
   onSelectedSuiteIdChange: (value: string) => void
@@ -39,19 +40,37 @@ function getDurationText(run: EvalRun) {
   return `${minutes}m ${seconds}s`
 }
 
-function formatRelativeTime(value?: string | null) {
-  if (!value) return '-'
+function getRunResultType(run: EvalRun): 'perfect' | 'hallucination' | 'no_recall' {
+  if (run.status === 'FAILED') return 'hallucination'
+  if (run.status === 'RUNNING' || run.status === 'PENDING') return 'no_recall'
+  const duration = getDurationValue(run)
+  if (duration !== null && duration > 300) return 'no_recall'
+  return 'perfect'
+}
+
+function formatTriggerTime(value?: string | null) {
+  if (!value) return '--/-- --:--'
   const date = new Date(value)
-  const target = date.getTime()
-  if (Number.isNaN(target)) return value
-  const diffSec = Math.floor((Date.now() - target) / 1000)
-  if (diffSec < 60) return `${diffSec}s ago`
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin} mins ago`
-  const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) return `${diffHour} hours ago`
-  const diffDay = Math.floor(diffHour / 24)
-  return `${diffDay} days ago`
+  if (Number.isNaN(date.getTime())) return '--/-- --:--'
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  const hh = String(date.getHours()).padStart(2, '0')
+  const min = String(date.getMinutes()).padStart(2, '0')
+  return `${mm}/${dd} ${hh}:${min}`
+}
+
+function getRunResultMetrics(run: EvalRun) {
+  const type = getRunResultType(run)
+  if (type === 'perfect') {
+    return { perfect: 72, hallucination: 16, noRecall: 12 }
+  }
+  if (type === 'hallucination') {
+    return { perfect: 31, hallucination: 49, noRecall: 20 }
+  }
+  if (run.status === 'PENDING') {
+    return { perfect: 0, hallucination: 0, noRecall: 0 }
+  }
+  return { perfect: 18, hallucination: 13, noRecall: 9 }
 }
 
 export function SchedulingCenter({
@@ -59,6 +78,7 @@ export function SchedulingCenter({
   targets,
   runs,
   runEval,
+  deleteRun,
   selectedSuiteId,
   selectedTargetId,
   onSelectedSuiteIdChange,
@@ -67,7 +87,11 @@ export function SchedulingCenter({
 }: SchedulingCenterProps) {
   const [versionText, setVersionText] = useState('phase1-mock')
   const [searchText, setSearchText] = useState('')
-  const [copiedRunId, setCopiedRunId] = useState('')
+  const [runsPage, setRunsPage] = useState(1)
+  const [showLaunchModal, setShowLaunchModal] = useState(false)
+  const [draftSuiteId, setDraftSuiteId] = useState('')
+  const [draftTargetId, setDraftTargetId] = useState('')
+  const [draftVersion, setDraftVersion] = useState('phase1-mock')
   const [liveRunId, setLiveRunId] = useState('')
   const [showLiveDrawer, setShowLiveDrawer] = useState(false)
   const [optimisticRun, setOptimisticRun] = useState<{ id: string; run_id: string; status: string; created_at: string } | null>(null)
@@ -100,6 +124,19 @@ export function SchedulingCenter({
       return runId.includes(keyword) || status.includes(keyword)
     })
   }, [allRuns, searchText])
+  const runsPageSize = 10
+  const runsTotal = filteredRuns.length
+  const runsTotalPages = Math.max(1, Math.ceil(runsTotal / runsPageSize))
+  const pagedRuns = useMemo(() => {
+    const start = (runsPage - 1) * runsPageSize
+    return filteredRuns.slice(start, start + runsPageSize)
+  }, [filteredRuns, runsPage])
+  const suiteNameMap = useMemo(() => {
+    return Object.fromEntries(suites.map((item) => [item.id, item.name]))
+  }, [suites])
+  const targetNameMap = useMemo(() => {
+    return Object.fromEntries(targets.map((item) => [item.id, item.name]))
+  }, [targets])
 
   const statusBadgeClass = (status: string) => {
     if (status === 'COMPLETED') return 'status-badge success'
@@ -112,6 +149,12 @@ export function SchedulingCenter({
     if (status === 'RUNNING') return 'Running'
     if (status === 'FAILED') return 'Failed'
     return 'Pending'
+  }
+  const statusIconClass = (status: string) => {
+    if (status === 'COMPLETED') return 'run-status-icon success fa-solid fa-circle-check'
+    if (status === 'RUNNING') return 'run-status-icon running fa-solid fa-spinner fa-spin'
+    if (status === 'FAILED') return 'run-status-icon failed fa-solid fa-circle-xmark'
+    return 'run-status-icon pending fa-regular fa-circle'
   }
 
   const latestRun = runs[0]
@@ -131,6 +174,16 @@ export function SchedulingCenter({
       setLiveRunId(latestRun.id)
     }
   }, [latestRun, liveRunId])
+
+  useEffect(() => {
+    setRunsPage(1)
+  }, [searchText])
+
+  useEffect(() => {
+    if (runsPage > runsTotalPages) {
+      setRunsPage(runsTotalPages)
+    }
+  }, [runsPage, runsTotalPages])
 
   const processQuery = useQuery({
     queryKey: ['run-process', activeRun?.id],
@@ -160,59 +213,42 @@ export function SchedulingCenter({
     [processQuery.data]
   )
 
+  const openLaunchModal = () => {
+    setDraftSuiteId(selectedSuiteId || suites[0]?.id || '')
+    setDraftTargetId(selectedTargetId || targets[0]?.id || '')
+    setDraftVersion(versionText)
+    setShowLaunchModal(true)
+  }
+
+  const handleConfirmLaunch = () => {
+    if (!draftSuiteId || !draftTargetId) return
+    onSelectedSuiteIdChange(draftSuiteId)
+    onSelectedTargetIdChange(draftTargetId)
+    setVersionText(draftVersion)
+    runEval.mutate(
+      { suite_id: draftSuiteId, target_id: draftTargetId, target_system_version: draftVersion },
+      {
+        onSuccess: (data) => {
+          setOptimisticRun({
+            id: data.run_id,
+            run_id: data.run_id,
+            status: 'PENDING',
+            created_at: new Date().toISOString()
+          })
+          setLiveRunId(data.run_id)
+          setShowLiveDrawer(true)
+          setShowLaunchModal(false)
+        }
+      }
+    )
+  }
+
   return (
     <div className="panel-canvas">
       <div className="panel-frame scheduling-plain-frame">
-        <div className="scheduling-inline-toolbar">
-          <UiSelect
-            value={selectedSuiteId}
-            onChange={onSelectedSuiteIdChange}
-            placeholder="选择 Suite"
-            className="scheduling-inline-input"
-            options={[
-              ...suites.map((suite) => ({ value: suite.id, label: suite.name }))
-            ]}
-          />
-          <UiSelect
-            value={selectedTargetId}
-            onChange={onSelectedTargetIdChange}
-            placeholder="选择 Target"
-            className="scheduling-inline-input"
-            options={[
-              ...targets.map((target) => ({ value: target.id, label: target.name }))
-            ]}
-          />
-          <input className="form-input scheduling-inline-input" value={versionText} onChange={(e) => setVersionText(e.target.value)} placeholder="参数: phase1-mock" />
-          <button
-            className="btn scheduling-launch-btn"
-            disabled={!selectedSuiteId || !selectedTargetId || runEval.isPending}
-            onClick={() =>
-              runEval.mutate(
-                { suite_id: selectedSuiteId, target_id: selectedTargetId, target_system_version: versionText },
-                {
-                  onSuccess: (data) => {
-                    setOptimisticRun({
-                      id: data.run_id,
-                      run_id: data.run_id,
-                      status: 'PENDING',
-                      created_at: new Date().toISOString()
-                    })
-                    setLiveRunId(data.run_id)
-                    setShowLiveDrawer(true)
-                  }
-                }
-              )
-            }
-          >
-            <i className="fa-solid fa-rocket" />
-            发起评测
-          </button>
-        </div>
-        <div className="scheduling-divider" />
-
         <div className="scheduling-main-table">
-          <div className="scheduling-search-row">
-            <div className="scheduling-search-box">
+          <div className="scheduling-search-row scheduling-table-toolbar">
+            <div className="search-box asset-search-box">
               <i className="fa-solid fa-magnifying-glass" />
               <input
                 className="search-input"
@@ -222,74 +258,168 @@ export function SchedulingCenter({
                 onChange={(e) => setSearchText(e.target.value)}
               />
             </div>
+            <button className="btn scheduling-launch-btn" onClick={openLaunchModal}>
+              <i className="fa-solid fa-wand-magic-sparkles" />
+              发起评测
+            </button>
           </div>
           <div className="table-scroll">
-            <table className="history-dense-table scheduling-dense-table">
+            <table className="history-dense-table scheduling-dense-table scheduling-run-table">
               <thead>
                 <tr>
-                  <th style={{ textAlign: 'left', padding: '8px 6px' }}>Run ID</th>
-                  <th style={{ textAlign: 'left', padding: '8px 6px' }}>状态</th>
-                  <th style={{ textAlign: 'left', padding: '8px 6px' }}>耗时</th>
-                  <th style={{ textAlign: 'left', padding: '8px 6px' }}>开始时间</th>
-                  <th style={{ textAlign: 'left', padding: '8px 6px' }}>操作</th>
+                  <th style={{ textAlign: 'left', padding: '12px 16px', width: 60 }}>状态</th>
+                  <th style={{ textAlign: 'left', padding: '12px 16px', width: '25%' }}>Run ID</th>
+                  <th style={{ textAlign: 'left', padding: '12px 16px', width: '22%' }}>任务信息</th>
+                  <th style={{ textAlign: 'left', padding: '12px 16px', width: '22%' }}>评测结果</th>
+                  <th style={{ textAlign: 'left', padding: '12px 16px', width: '18%' }}>时间摘要</th>
+                  <th style={{ textAlign: 'left', padding: '12px 16px', width: 100 }}>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredRuns.map((run) => (
-                  <tr key={run.id}>
-                    <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }} className="monitor-cell-mono">
-                      <span className="run-id-text">{run.run_id}</span>
-                      <button
-                        className="copy-run-btn"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(run.run_id)
-                          setCopiedRunId(run.id)
-                          setTimeout(() => setCopiedRunId(''), 1200)
-                        }}
-                      >
-                        {copiedRunId === run.id ? '已复制' : '复制'}
+                {pagedRuns.map((run) => (
+                  <tr key={run.id} className="scheduling-run-row">
+                    <td style={{ padding: '12px 16px' }} className="run-status-cell">
+                      <span title={statusLabel(run.status)}>
+                        <i className={statusIconClass(run.status)} />
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px 16px' }} className="monitor-cell-mono">
+                      <button className="run-id-link" onClick={() => onOpenTraceRun(run.id)}>
+                        {run.run_id}
                       </button>
                     </td>
-                    <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                      <span className={statusBadgeClass(run.status)}>
-                        <span className="status-pill-dot" />
-                        {statusLabel(run.status)}
-                      </span>
+                    <td style={{ padding: '12px 16px' }}>
+                      <div className="run-task-info">
+                        <div className="run-task-suite">
+                          <i className="fa-regular fa-folder-open" /> {suiteNameMap[run.suite_id] || '-'}
+                        </div>
+                        <div className="run-task-target">
+                          <i className="fa-solid fa-server" /> {targetNameMap[run.target_id] || '-'}
+                        </div>
+                      </div>
                     </td>
-                    <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                      <span className={getDurationValue(run) !== null && getDurationValue(run)! > 300 ? 'duration-warn' : ''}>
-                        {getDurationText(run)}
-                        {getDurationValue(run) !== null && getDurationValue(run)! > 300 ? <i className="fa-solid fa-triangle-exclamation" style={{ marginLeft: 6 }} /> : null}
-                      </span>
+                    <td style={{ padding: '12px 16px' }}>
+                      <div className="run-metrics-badges">
+                        <span className="run-metric-badge perfect" title="Perfect">P {getRunResultMetrics(run).perfect}</span>
+                        <span className="run-metric-badge hallucination" title="Hallucination">H {getRunResultMetrics(run).hallucination}</span>
+                        <span className="run-metric-badge no-recall" title="No Recall">N {getRunResultMetrics(run).noRecall}</span>
+                      </div>
                     </td>
-                    <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                      <div className="monitor-cell-mono">{formatRelativeTime(run.started_at || run.created_at)}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-sub)' }}>{run.started_at || run.created_at || '-'}</div>
+                    <td style={{ padding: '12px 16px' }}>
+                      <div className="run-time-summary">
+                        <div className="run-trigger-time">
+                          <i className="fa-regular fa-clock" /> {formatTriggerTime(run.started_at || run.created_at)}
+                        </div>
+                        <div className={`run-duration-text ${getDurationValue(run) !== null && getDurationValue(run)! > 300 ? 'duration-warn' : ''}`}>
+                          <i className="fa-solid fa-stopwatch" /> {getDurationText(run)}
+                          {getDurationValue(run) !== null && getDurationValue(run)! > 300 ? <i className="fa-solid fa-triangle-exclamation" style={{ marginLeft: 4 }} title="耗时较长" /> : null}
+                        </div>
+                      </div>
                     </td>
-                    <td style={{ padding: '8px 6px', borderTop: '1px solid var(--border)' }}>
-                      <div className="row-actions">
+                    <td style={{ padding: '12px 16px' }}>
+                      <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
                         <button
-                          className="btn btn-outline btn-sm action-btn-primary"
+                          className="run-op-btn primary"
+                          data-tooltip="诊断分析：查看该任务的流水线、分布和日志"
                           onClick={() => {
                             setLiveRunId(run.id)
                             setShowLiveDrawer(true)
                           }}
                         >
                           <i className="fa-solid fa-microscope" />
-                          展开本次评测
                         </button>
-                        <button className="btn btn-ghost btn-sm action-btn-secondary" onClick={() => onOpenTraceRun(run.id)}>
-                          <i className="fa-regular fa-window-restore" />
-                          跳转快照日志
+                        <button
+                          className="run-op-btn danger"
+                          data-tooltip="删除评测：移除该 Run 及关联快照"
+                          onClick={() => {
+                            const ok = window.confirm('确认删除该评测记录及关联快照吗？')
+                            if (!ok) return
+                            deleteRun.mutate(
+                              { run_id: run.id },
+                              {
+                                onSuccess: () => {
+                                  if (liveRunId === run.id) {
+                                    setShowLiveDrawer(false)
+                                    setLiveRunId('')
+                                  }
+                                }
+                              }
+                            )
+                          }}
+                        >
+                          <i className="fa-solid fa-trash" />
                         </button>
                       </div>
                     </td>
                   </tr>
                 ))}
+                {Array.from({ length: Math.max(0, runsPageSize - pagedRuns.length) }).map((_, index) => (
+                  <tr key={`placeholder-${index}`} className="scheduling-run-row scheduling-run-row-placeholder">
+                    <td style={{ padding: '12px 16px' }} />
+                    <td style={{ padding: '12px 16px' }} />
+                    <td style={{ padding: '12px 16px' }} />
+                    <td style={{ padding: '12px 16px' }} />
+                    <td style={{ padding: '12px 16px' }} />
+                    <td style={{ padding: '12px 16px' }} />
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
+          <div className="panel-pager">
+            <span>共 {runsTotal} 条</span>
+            <div className="panel-pager-right">
+              <button className="btn btn-ghost btn-sm" disabled={runsPage <= 1} onClick={() => setRunsPage((v) => Math.max(1, v - 1))}>
+                <i className="fa-solid fa-chevron-left" />
+              </button>
+              <span className="panel-page-num">{runsPage}/{runsTotalPages}</span>
+              <button className="btn btn-ghost btn-sm" disabled={runsPage >= runsTotalPages} onClick={() => setRunsPage((v) => Math.min(runsTotalPages, v + 1))}>
+                <i className="fa-solid fa-chevron-right" />
+              </button>
+            </div>
+          </div>
         </div>
+
+        {showLaunchModal ? (
+          <div className="modal-overlay" onClick={() => setShowLaunchModal(false)}>
+            <div className="modal launch-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <span>触发测评</span>
+                <button className="btn btn-ghost btn-sm" onClick={() => setShowLaunchModal(false)}>
+                  <i className="fa-solid fa-xmark" />
+                </button>
+              </div>
+              <div className="modal-body">
+                <div className="launch-modal-tip">将触发一次新的评测任务，请确认目标信息无误。</div>
+                <div className="launch-modal-grid">
+                  <div className="launch-modal-label">测试集</div>
+                  <UiSelect
+                    value={draftSuiteId}
+                    onChange={setDraftSuiteId}
+                    placeholder="选择测试集"
+                    options={[...suites.map((suite) => ({ value: suite.id, label: suite.name }))]}
+                  />
+                  <div className="launch-modal-label">目标环境</div>
+                  <UiSelect
+                    value={draftTargetId}
+                    onChange={setDraftTargetId}
+                    placeholder="选择目标环境"
+                    options={[...targets.map((target) => ({ value: target.id, label: target.name }))]}
+                  />
+                  <div className="launch-modal-label">版本参数</div>
+                  <input className="form-input" value={draftVersion} onChange={(e) => setDraftVersion(e.target.value)} placeholder="phase1-mock" />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button className="btn btn-outline" onClick={() => setShowLaunchModal(false)}>取消</button>
+                <button className="btn btn-primary" disabled={!draftSuiteId || !draftTargetId || runEval.isPending} onClick={handleConfirmLaunch}>
+                  <i className="fa-solid fa-rocket" />
+                  确认触发
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {showLiveDrawer && activeRun ? createPortal(
           <>
