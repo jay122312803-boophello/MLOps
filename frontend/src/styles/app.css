@@ -1349,7 +1349,7 @@ body {
   inset: 0;
   background: rgba(15,23,42,0.38);
   backdrop-filter: blur(1.5px);
-  z-index: 1200;
+  z-index: 10000;
 }
 .run-drawer {
   position: fixed;
@@ -1361,8 +1361,8 @@ body {
   border-left: 1px solid rgba(226,232,240,0.9);
   box-shadow: -16px 0 32px rgba(15,23,42,0.14);
   transform: translateX(calc(100% + 16px));
-  transition: transform .28s ease;
-  z-index: 1210;
+  transition: transform .28s cubic-bezier(0.4, 0, 0.2, 1), width .3s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 10001;
   display: grid;
   grid-template-rows: auto 1fr;
   visibility: hidden;
@@ -1816,8 +1816,8 @@ body {
 .terminal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .terminal-full { width: min(1200px, calc(100vw - 48px)); height: min(760px, calc(100vh - 48px)); box-shadow: 0 16px 60px rgba(0,0,0,0.4); border-radius: 12px; overflow: hidden; }
 
-.modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.45); z-index: 55; display: flex; align-items: center; justify-content: center; padding: 24px; backdrop-filter: blur(2px); }
-.modal { width: min(520px, calc(100vw - 48px)); background: white; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 60px rgba(0,0,0,0.28); overflow: hidden; }
+.modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.45); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 24px; backdrop-filter: blur(2px); }
+.modal { width: min(520px, calc(100vw - 48px)); background: white; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 16px 60px rgba(0,0,0,0.28); overflow: hidden; z-index: 10001; }
 .modal.modal-wide { width: min(980px, calc(100vw - 48px)); }
 .modal-header { padding: 16px 18px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; align-items: center; justify-content: space-between; }
 .modal-close { cursor: pointer; color: #94a3b8; }
@@ -1864,12 +1864,11 @@ body {
 .mounted-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; margin-bottom: 8px; }
 .mounted-files { display: flex; flex-direction: column; gap: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; color: rgba(15,23,42,0.75); max-height: 120px; overflow: auto; }
 
-.drawer-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.3); z-index: 50; backdrop-filter: blur(2px); display: flex; justify-content: flex-end; }
-.drawer { width: 480px; background: white; height: 100%; box-shadow: -4px 0 20px rgba(0,0,0,0.1); display: flex; flex-direction: column; animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
-@keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
-.drawer-header { padding: 20px 24px; border-bottom: 1px solid var(--border); font-size: 18px; font-weight: 600; display: flex; justify-content: space-between; }
+.drawer-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.38); z-index: 10000; backdrop-filter: blur(1.5px); display: flex; justify-content: flex-end; }
+.drawer { width: min(520px, 100vw); background: white; height: 100vh; box-shadow: -16px 0 32px rgba(15,23,42,0.14); display: flex; flex-direction: column; animation: slideInRight .28s ease forwards; z-index: 10001; }
+.drawer-header { padding: 16px 24px; border-bottom: 1px solid rgba(226,232,240,0.8); font-size: 16px; font-weight: 700; color: #0f172a; display: flex; justify-content: space-between; align-items: center; background: rgba(248,250,252,0.6); }
 .drawer-body { padding: 24px; flex: 1; overflow-y: auto; }
-.drawer-footer { padding: 20px 24px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 12px; }
+.drawer-footer { padding: 16px 24px; border-top: 1px solid rgba(226,232,240,0.8); display: flex; justify-content: flex-end; gap: 12px; background: white; }
 
 .overview-grid { display: flex; flex-direction: column; gap: 24px; }
 .overview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: -6px; }

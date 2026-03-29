@@ -1,3 +1,4 @@
+import uuid
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
@@ -15,6 +16,8 @@ from .tasks import run_evaluation
 
 router = APIRouter()
 PROCESS_FILE = Path(__file__).parent / "static" / "eval_process_template.json"
+
+MOCK_SANDBOXES = []
 
 
 def load_process_payload() -> dict:
@@ -45,11 +48,13 @@ class GoldenQACreate(BaseModel):
     suite_id: str
     query: str
     expected_answer: str
+    reference_context: Optional[str] = None
 
 
 class GoldenQAUpdate(BaseModel):
     query: str
     expected_answer: str
+    reference_context: Optional[str] = None
 
 
 class TargetConfigCreate(BaseModel):
@@ -87,7 +92,12 @@ def get_suites(session: Session = Depends(get_session)):
 
 @router.post("/golden_qa/", response_model=GoldenQA)
 def create_golden_qa(body: GoldenQACreate, session: Session = Depends(get_session)):
-    qa = GoldenQA(suite_id=body.suite_id, query=body.query, expected_answer=body.expected_answer)
+    qa = GoldenQA(
+        suite_id=body.suite_id,
+        query=body.query,
+        expected_answer=body.expected_answer,
+        reference_context=body.reference_context
+    )
     session.add(qa)
     session.commit()
     session.refresh(qa)
@@ -98,6 +108,120 @@ def get_suite_qas(suite_id: str, session: Session = Depends(get_session)):
     return session.exec(select(GoldenQA).where(GoldenQA.suite_id == suite_id)).all()
 
 
+# --- Mock Endpoints for New Features ---
+
+@router.get("/suites/{suite_id}/docs")
+def get_suite_docs(suite_id: str):
+    """Mock endpoint for suite documents"""
+    return [
+        {
+            "id": f"doc-{suite_id}-1",
+            "filename": "mock_document_a.pdf",
+            "size": "2.4 MB",
+            "uploaded_at": "2026-03-29T10:00:00Z"
+        },
+        {
+            "id": f"doc-{suite_id}-2",
+            "filename": "mock_document_b.docx",
+            "size": "1.1 MB",
+            "uploaded_at": "2026-03-29T10:05:00Z"
+        }
+    ]
+
+@router.get("/sandboxes")
+def get_sandboxes(session: Session = Depends(get_session)):
+    """Mock endpoint for sandboxes"""
+    global MOCK_SANDBOXES
+    
+    if not MOCK_SANDBOXES:
+        suites = session.exec(select(TestSuite)).all()
+        targets = session.exec(select(TargetConfig)).all()
+        
+        suite_id = suites[0].id if suites else "suite_1"
+        target_id = targets[0].id if targets else "target_1"
+        
+        MOCK_SANDBOXES = [
+            {
+                "id": "kb_mock_991",
+                "target_id": target_id,
+                "suite_id": suite_id,
+                "created_at": "2026-03-29T10:00:00Z",
+                "status": "alive"
+            },
+            {
+                "id": "kb_mock_992",
+                "target_id": targets[1].id if len(targets) > 1 else target_id,
+                "suite_id": suites[1].id if len(suites) > 1 else suite_id,
+                "created_at": "2026-03-29T11:30:00Z",
+                "status": "indexing"
+            },
+            {
+                "id": "kb_mock_993",
+                "target_id": target_id,
+                "suite_id": suites[2].id if len(suites) > 2 else suite_id,
+                "created_at": "2026-03-28T10:00:00Z",
+                "status": "error"
+            },
+            {
+                "id": "kb_mock_994",
+                "target_id": targets[1].id if len(targets) > 1 else target_id,
+                "suite_id": suites[1].id if len(suites) > 1 else suite_id,
+                "created_at": "2026-03-28T15:30:00Z",
+                "status": "destroyed"
+            }
+        ]
+        
+    return MOCK_SANDBOXES
+
+@router.delete("/sandboxes/{sandbox_id}")
+def delete_sandbox(sandbox_id: str):
+    """Mock endpoint for deleting a sandbox"""
+    global MOCK_SANDBOXES
+    for sb in MOCK_SANDBOXES:
+        if sb["id"] == sandbox_id:
+            sb["status"] = "destroyed"
+            break
+    return {"ok": True, "message": f"Sandbox {sandbox_id} deleted"}
+
+class ParseRunCreate(BaseModel):
+    suite_id: str
+    target_id: str
+
+@router.get("/parse-runs")
+def get_parse_runs():
+    """Mock endpoint for parsing runs"""
+    return [
+        {
+            "id": "parse_mock_881",
+            "suite_id": "suite_1",
+            "target_id": "target_1",
+            "status": "COMPLETED",
+            "doc_count": 5,
+            "chunk_count": 124,
+            "duration": 45,
+            "created_at": "2026-03-29T10:15:00Z"
+        }
+    ]
+
+@router.post("/parse-runs")
+def create_parse_run(body: ParseRunCreate):
+    """Mock endpoint for starting a parsing run"""
+    import uuid
+    from datetime import datetime, timezone
+    return {
+        "id": f"parse_{uuid.uuid4().hex[:8]}",
+        "suite_id": body.suite_id,
+        "target_id": body.target_id,
+        "status": "RUNNING",
+        "doc_count": 0,
+        "chunk_count": 0,
+        "duration": 0,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+
+# ---------------------------------------
+
+
 @router.put("/golden_qa/{qa_id}", response_model=GoldenQA)
 def update_golden_qa(qa_id: str, body: GoldenQAUpdate, session: Session = Depends(get_session)):
     qa = session.get(GoldenQA, qa_id)
@@ -105,6 +229,8 @@ def update_golden_qa(qa_id: str, body: GoldenQAUpdate, session: Session = Depend
         raise HTTPException(status_code=404, detail="golden qa not found")
     qa.query = body.query
     qa.expected_answer = body.expected_answer
+    if body.reference_context is not None:
+        qa.reference_context = body.reference_context
     session.add(qa)
     session.commit()
     session.refresh(qa)
@@ -201,10 +327,25 @@ def ping_target(target_id: str, session: Session = Depends(get_session)):
 
 @router.post("/evals/run")
 def start_eval(body: EvalRunCreate, session: Session = Depends(get_session)):
+    global MOCK_SANDBOXES
+    
     suite = session.get(TestSuite, body.suite_id)
     target = session.get(TargetConfig, body.target_id)
     if not suite or not target:
         raise HTTPException(status_code=404, detail="suite or target not found")
+        
+    if not body.target_system_version or body.target_system_version == 'new':
+        new_sb_id = f"kb_mock_{uuid.uuid4().hex[:4]}"
+        new_sb = {
+            "id": new_sb_id,
+            "target_id": body.target_id,
+            "suite_id": body.suite_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "status": "indexing"
+        }
+        MOCK_SANDBOXES.insert(0, new_sb)
+        body.target_system_version = new_sb_id
+        
     run = EvalRun(
         suite_id=body.suite_id,
         target_id=body.target_id,

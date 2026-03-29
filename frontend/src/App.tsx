@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { AssetCenter } from './pages/AssetCenter'
 import { SchedulingCenter } from './pages/SchedulingCenter'
-import { TraceLogs } from './pages/TraceLogs'
 import { useEvalPlatform } from './hooks/useEvalPlatform'
 
 function App() {
-  const [activeMenu, setActiveMenu] = useState<'总览大屏' | '资产中心' | '调度中心' | '快照日志'>('调度中心')
+  const [activeMenu, setActiveMenu] = useState<'总览大屏' | '调度中心' | '评测资源' | null>('调度中心')
   const [assetSection, setAssetSection] = useState<'测试集' | '目标环境'>('测试集')
+  const [scheduleSection, setScheduleSection] = useState<'解析与分块' | '检索与回答' | '沙箱管理'>('检索与回答')
   const [selectedSuite, setSelectedSuite] = useState('')
-  const [selectedTarget, setSelectedTarget] = useState('')
-  const [selectedRun, setSelectedRun] = useState('')
 
   const {
     suitesQuery,
@@ -25,37 +23,36 @@ function App() {
     pingTarget,
     runEval,
     deleteRun,
+    deleteSandbox,
+    createParseRun,
+    sandboxesQuery,
+    parseRunsQuery,
     useSuiteQas,
-    useRunSnapshots
+    useSuiteDocs
   } = useEvalPlatform()
 
   const suiteQasQuery = useSuiteQas(selectedSuite)
-  const snapshotsQuery = useRunSnapshots(selectedRun)
-
-  useEffect(() => {
-    if (selectedRun) return
-    const latest = runsQuery.data?.[0]
-    if (latest) setSelectedRun(latest.id)
-  }, [runsQuery.data, selectedRun])
-
-  const selectedRunObj = useMemo(
-    () => (runsQuery.data || []).find((item) => item.id === selectedRun),
-    [runsQuery.data, selectedRun]
-  )
-  const traceQasQuery = useSuiteQas(selectedRunObj?.suite_id || '')
+  const suiteDocsQuery = useSuiteDocs(selectedSuite)
 
   const menuItems = [
     { key: '总览大屏' as const, icon: 'fa-solid fa-chart-line' },
     {
-      key: '资产中心' as const,
-      icon: 'fa-solid fa-layer-group',
+      key: '调度中心' as const,
+      icon: 'fa-solid fa-robot',
       children: [
-        { key: '测试集' as const, icon: 'fa-regular fa-rectangle-list' },
-        { key: '目标环境' as const, icon: 'fa-solid fa-plug-circle-bolt' }
+        { key: '解析与分块' as const, icon: 'fa-solid fa-scissors' },
+        { key: '检索与回答' as const, icon: 'fa-solid fa-bullseye' },
+        { key: '沙箱管理' as const, icon: 'fa-solid fa-box-open' }
       ]
     },
-    { key: '调度中心' as const, icon: 'fa-solid fa-robot' },
-    { key: '快照日志' as const, icon: 'fa-solid fa-file-lines' }
+    {
+      key: '评测资源' as const,
+      icon: 'fa-solid fa-layer-group',
+      children: [
+        { key: '测试集' as const, icon: 'fa-regular fa-file-lines' },
+        { key: '目标环境' as const, icon: 'fa-solid fa-plug-circle-bolt' }
+      ]
+    }
   ]
 
   return (
@@ -70,29 +67,63 @@ function App() {
             <div key={item.key}>
               <div
                 className={`menu-item ${activeMenu === item.key ? 'active' : ''}`}
-                onClick={() => setActiveMenu(item.key)}
+                onClick={() => {
+                  if (activeMenu === item.key) {
+                    setActiveMenu(null)
+                  } else {
+                    setActiveMenu(item.key)
+                  }
+                }}
               >
                 <i className={item.icon} />
                 <span>{item.key}</span>
+                {item.children && (
+                  <i 
+                    className={`fa-solid fa-chevron-down`} 
+                    style={{ 
+                      marginLeft: 'auto', 
+                      fontSize: 10, 
+                      transition: 'transform 0.2s',
+                      transform: activeMenu === item.key ? 'rotate(180deg)' : 'rotate(0deg)'
+                    }} 
+                  />
+                )}
               </div>
-              {item.key === '资产中心' && activeMenu === '资产中心' ? (
-                <div className="submenu">
-                  {item.children?.map((sub) => (
-                    <div
-                      key={sub.key}
-                      className={`submenu-item ${assetSection === sub.key ? 'active' : ''}`}
-                      onClick={() => {
-                        setActiveMenu('资产中心')
-                        setAssetSection(sub.key)
-                      }}
-                    >
-                      <i className={sub.icon} />
-                      <span>{sub.key}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            {item.key === '评测资源' && activeMenu === '评测资源' ? (
+              <div className="submenu">
+                {item.children?.map((sub) => (
+                  <div
+                    key={sub.key}
+                    className={`submenu-item ${assetSection === sub.key ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveMenu('评测资源')
+                      setAssetSection(sub.key as any)
+                    }}
+                  >
+                    <i className={sub.icon} />
+                    <span>{sub.key}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {item.key === '调度中心' && activeMenu === '调度中心' ? (
+              <div className="submenu">
+                {item.children?.map((sub) => (
+                  <div
+                    key={sub.key}
+                    className={`submenu-item ${scheduleSection === sub.key ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveMenu('调度中心')
+                      setScheduleSection(sub.key as any)
+                    }}
+                  >
+                    <i className={sub.icon} />
+                    <span>{sub.key}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
           ))}
         </div>
         <div className="user-panel">
@@ -122,7 +153,7 @@ function App() {
 
         <section className="scroll-view">
           <div className="scroll-inner">
-            {activeMenu === '资产中心' ? (
+            {activeMenu === '评测资源' ? (
               <AssetCenter
                 suites={suitesQuery.data || []}
                 targets={targetsQuery.data || []}
@@ -135,6 +166,7 @@ function App() {
                 deleteTarget={deleteTarget}
                 pingTarget={pingTarget}
                 suiteQasQuery={suiteQasQuery}
+                suiteDocsQuery={suiteDocsQuery}
                 assetSection={assetSection}
                 onSelectedSuiteIdChange={setSelectedSuite}
               />
@@ -145,26 +177,16 @@ function App() {
                 suites={suitesQuery.data || []}
                 targets={targetsQuery.data || []}
                 runs={runsQuery.data || []}
+                sandboxes={sandboxesQuery.data || []}
+                parseRuns={parseRunsQuery.data || []}
                 runEval={runEval}
                 deleteRun={deleteRun}
-                selectedSuiteId={selectedSuite}
-                selectedTargetId={selectedTarget}
-                onSelectedSuiteIdChange={setSelectedSuite}
-                onSelectedTargetIdChange={setSelectedTarget}
-                onOpenTraceRun={(runId) => {
-                  setSelectedRun(runId)
-                  setActiveMenu('快照日志')
+                deleteSandbox={deleteSandbox}
+                createParseRun={createParseRun}
+                scheduleSection={scheduleSection}
+                onOpenTraceRun={() => {
+                  setActiveMenu('调度中心')
                 }}
-              />
-            ) : null}
-
-            {activeMenu === '快照日志' ? (
-              <TraceLogs
-                runs={runsQuery.data || []}
-                selectedRunId={selectedRun}
-                onSelectedRunIdChange={setSelectedRun}
-                snapshotsQuery={snapshotsQuery}
-                suiteQasQuery={traceQasQuery}
               />
             ) : null}
 

@@ -10,6 +10,7 @@ export type GoldenQA = {
   suite_id: string
   query: string
   expected_answer: string
+  reference_context?: string
 }
 
 export type TargetConfig = {

@@ -36,7 +36,7 @@ export function useEvalPlatform() {
   })
 
   const createGoldenQa = useMutation({
-    mutationFn: async (payload: { suite_id: string; query: string; expected_answer: string }) =>
+    mutationFn: async (payload: { suite_id: string; query: string; expected_answer: string; reference_context?: string }) =>
       (await api.post<GoldenQA>('/golden_qa/', payload)).data,
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['qas', variables.suite_id] })
@@ -44,8 +44,12 @@ export function useEvalPlatform() {
   })
 
   const updateGoldenQa = useMutation({
-    mutationFn: async (payload: { qa_id: string; suite_id: string; query: string; expected_answer: string }) =>
-      (await api.put<GoldenQA>(`/golden_qa/${payload.qa_id}`, { query: payload.query, expected_answer: payload.expected_answer })).data,
+    mutationFn: async (payload: { qa_id: string; suite_id: string; query: string; expected_answer: string; reference_context?: string }) =>
+      (await api.put<GoldenQA>(`/golden_qa/${payload.qa_id}`, {
+        query: payload.query,
+        expected_answer: payload.expected_answer,
+        reference_context: payload.reference_context
+      })).data,
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['qas', variables.suite_id] })
     }
@@ -62,7 +66,10 @@ export function useEvalPlatform() {
   const runEval = useMutation({
     mutationFn: async (payload: { suite_id: string; target_id: string; target_system_version?: string }) =>
       (await api.post<{ run_id: string; task_id: string }>('/evals/run', payload)).data,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs'] })
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['runs'] })
+      queryClient.invalidateQueries({ queryKey: ['sandboxes'] })
+    }
   })
 
   const deleteRun = useMutation({
@@ -121,10 +128,41 @@ export function useEvalPlatform() {
       refetchInterval: 1000
     })
 
+  const useSuiteDocs = (suiteId: string) =>
+    useQuery({
+      queryKey: ['docs', suiteId],
+      queryFn: async () => (await api.get<any[]>(`/suites/${suiteId}/docs`)).data,
+      enabled: !!suiteId
+    })
+
+  const sandboxesQuery = useQuery({
+    queryKey: ['sandboxes'],
+    queryFn: async () => (await api.get<any[]>('/sandboxes')).data
+  })
+
+  const deleteSandbox = useMutation({
+    mutationFn: async (payload: { sandbox_id: string }) => (await api.delete<{ ok: boolean }>(`/sandboxes/${payload.sandbox_id}`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sandboxes'] })
+  })
+
+  const parseRunsQuery = useQuery({
+    queryKey: ['parse-runs'],
+    queryFn: async () => (await api.get<any[]>('/parse-runs')).data,
+    refetchInterval: 2000
+  })
+
+  const createParseRun = useMutation({
+    mutationFn: async (payload: { suite_id: string; target_id: string }) =>
+      (await api.post<any>('/parse-runs', payload)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['parse-runs'] })
+  })
+
   return {
     suitesQuery,
     targetsQuery,
     runsQuery,
+    sandboxesQuery,
+    parseRunsQuery,
     createSuite,
     createTarget,
     createGoldenQa,
@@ -135,7 +173,10 @@ export function useEvalPlatform() {
     updateTarget,
     deleteTarget,
     pingTarget,
+    deleteSandbox,
+    createParseRun,
     useSuiteQas,
+    useSuiteDocs,
     useRunSnapshots,
     useRunProcess,
     useRunLiveMetrics

@@ -19,6 +19,7 @@ class GoldenQA(SQLModel, table=True):
     suite_id: str = Field(foreign_key="test_suite.id")
     query: str
     expected_answer: str
+    reference_context: Optional[str] = None
 
 
 class TargetConfig(SQLModel, table=True):
