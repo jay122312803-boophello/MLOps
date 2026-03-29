@@ -17,14 +17,6 @@ export function getDurationText(run: EvalRun) {
   return `${minutes}m ${seconds}s`
 }
 
-function getRunResultType(run: EvalRun): 'perfect' | 'hallucination' | 'no_recall' {
-  if (run.status === 'FAILED') return 'hallucination'
-  if (run.status === 'RUNNING' || run.status === 'PENDING') return 'no_recall'
-  const duration = getDurationValue(run)
-  if (duration !== null && duration > 300) return 'no_recall'
-  return 'perfect'
-}
-
 export function formatTriggerTime(value?: string | null) {
   if (!value) return '--/-- --:--'
   const date = new Date(value)
@@ -37,11 +29,8 @@ export function formatTriggerTime(value?: string | null) {
 }
 
 export function getRunResultMetrics(run: EvalRun) {
-  const type = getRunResultType(run)
-  if (type === 'perfect') return { perfect: 72, hallucination: 16, noRecall: 12 }
-  if (type === 'hallucination') return { perfect: 31, hallucination: 49, noRecall: 20 }
   if (run.status === 'PENDING') return { perfect: 0, hallucination: 0, noRecall: 0 }
-  return { perfect: 18, hallucination: 13, noRecall: 9 }
+  return { perfect: 0, hallucination: 0, noRecall: 0 }
 }
 
 export function statusLabel(status: string) {

@@ -45,6 +45,19 @@ class EvalRun(SQLModel, table=True):
     ended_at: Optional[datetime] = None
 
 
+class ParseRun(SQLModel, table=True):
+    __tablename__ = "parse_run"
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    suite_id: str = Field(foreign_key="test_suite.id")
+    target_id: str = Field(foreign_key="target_config.id")
+    status: str = Field(default="RUNNING")
+    doc_count: int = Field(default=0)
+    chunk_count: int = Field(default=0)
+    duration: int = Field(default=0)
+    api_plan: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class TraceSnapshot(SQLModel, table=True):
     __tablename__ = "trace_snapshot"
     id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

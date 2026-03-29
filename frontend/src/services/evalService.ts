@@ -38,6 +38,15 @@ export function useEvalPlatform() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['suites'] })
   })
 
+  const deleteSuite = useMutation({
+    mutationFn: async (payload: { suite_id: string }) => (await api.delete<{ ok: boolean }>(`/suites/${payload.suite_id}`)).data,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['suites'] })
+      queryClient.invalidateQueries({ queryKey: ['runs'] })
+      queryClient.invalidateQueries({ queryKey: ['parse-runs'] })
+    }
+  })
+
   const createTarget = useMutation({
     mutationFn: async (payload: { name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }) =>
       (await api.post<TargetConfig>('/targets/', payload)).data,
@@ -179,6 +188,7 @@ export function useEvalPlatform() {
     parseRunsQuery,
     createSuite,
     updateSuite,
+    deleteSuite,
     createTarget,
     createGoldenQa,
     updateGoldenQa,

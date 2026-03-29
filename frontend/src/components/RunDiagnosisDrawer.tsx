@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { useQuery } from '@tanstack/react-query'
 import axios from 'axios'
-import type { EvalRun, RunLiveMetrics, RunProcess } from '../types/eval'
+import type { EvalRun, GoldenQA, RunLiveMetrics, RunProcess, TraceSnapshot } from '../types/eval'
 
 const api = axios.create({ baseURL: '/api' })
 
@@ -38,6 +38,37 @@ export function RunDiagnosisDrawer({ open, onClose, run, initialTab = 'overview'
     enabled: !!run?.id && open,
     refetchInterval: 900
   })
+
+  const snapshotsQuery = useQuery({
+    queryKey: ['run-snapshots', run?.id],
+    queryFn: async () => (await api.get<TraceSnapshot[]>(`/evals/runs/${run?.id}/snapshots`)).data,
+    enabled: !!run?.id && open && liveDrawerTab === 'diagnostic',
+    refetchInterval: 1200
+  })
+
+  const suiteQasQuery = useQuery({
+    queryKey: ['suite-qas', run?.suite_id],
+    queryFn: async () => (await api.get<GoldenQA[]>(`/suites/${run?.suite_id}/qas`)).data,
+    enabled: !!run?.suite_id && open && liveDrawerTab === 'diagnostic'
+  })
+
+  const qaMap = useMemo(() => {
+    const map = new Map<string, GoldenQA>()
+    for (const qa of suiteQasQuery.data || []) map.set(qa.id, qa)
+    return map
+  }, [suiteQasQuery.data])
+
+  const snapshots = snapshotsQuery.data || []
+  const selectedSnapshot = useMemo(
+    () => snapshots.find((item) => item.id === selectedSnapshotId) || snapshots[0] || null,
+    [snapshots, selectedSnapshotId]
+  )
+
+  useEffect(() => {
+    if (!selectedSnapshotId && snapshots.length > 0) {
+      setSelectedSnapshotId(snapshots[0].id)
+    }
+  }, [selectedSnapshotId, snapshots])
 
   const donutData = useMemo(() => {
     const distribution = metricsQuery.data?.distribution || { success: 0, hallucination: 0, missed: 0 }
@@ -154,143 +185,63 @@ export function RunDiagnosisDrawer({ open, onClose, run, initialTab = 'overview'
           ) : (
             <div style={{ display: 'flex', height: '100%' }}>
               <div style={{ width: '30%', borderRight: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', fontWeight: 600, color: '#334155', fontSize: 13, display: 'flex', justifyContent: 'space-between' }}>
-                  <span>评测用例 (100)</span>
-                  <i className="fa-solid fa-filter" style={{ color: '#94a3b8', cursor: 'pointer' }} />
+                <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', fontWeight: 600, color: '#334155', fontSize: 13 }}>
+                  评测用例 ({snapshots.length})
                 </div>
                 <div style={{ flex: 1, overflowY: 'auto' }}>
-                  {[
-                    { id: '1', status: 'perfect', query: '授信额度变更后，系统如何...', score: 0.95 },
-                    { id: '2', status: 'hallucination', query: '对于跨国企业，保证金计算...', score: 0.42 },
-                    { id: '3', status: 'no_recall', query: '如果客户连续三次逾期还款...', score: 0.15 },
-                    { id: '4', status: 'perfect', query: '如何注销已绑定的企业账户...', score: 0.88 },
-                    { id: '5', status: 'perfect', query: '个人信用贷款的最高额度是...', score: 0.92 }
-                  ].map((item) => (
-                    <div 
+                  {snapshots.map((item) => (
+                    <div
                       key={item.id}
                       onClick={() => setSelectedSnapshotId(item.id)}
-                      style={{ 
-                        padding: '12px 16px', 
-                        borderBottom: '1px solid #e2e8f0', 
+                      style={{
+                        padding: '12px 16px',
+                        borderBottom: '1px solid #e2e8f0',
                         cursor: 'pointer',
                         background: selectedSnapshotId === item.id ? '#eff6ff' : 'transparent',
                         borderLeft: selectedSnapshotId === item.id ? '3px solid #3b82f6' : '3px solid transparent'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                        <i 
-                          className="fa-solid fa-circle" 
-                          style={{ 
-                            fontSize: 8, 
-                            marginTop: 6,
-                            color: item.status === 'perfect' ? '#10b981' : item.status === 'hallucination' ? '#ef4444' : '#f59e0b' 
-                          }} 
-                        />
-                        <div style={{ flex: 1, overflow: 'hidden' }}>
-                          <div style={{ fontSize: 13, fontWeight: 600, color: '#334155', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-                            {item.query}
-                          </div>
-                          <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-                            综合得分: <span style={{ fontWeight: 600, color: item.status === 'perfect' ? '#10b981' : item.status === 'hallucination' ? '#ef4444' : '#f59e0b' }}>{item.score}</span>
-                          </div>
-                        </div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: '#334155', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+                        {item.query}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
+                        检索块: {item.retrieved_chunks?.length || 0}
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
               <div style={{ width: '70%', background: '#fff', display: 'flex', flexDirection: 'column', overflowY: 'auto', padding: 24 }}>
-                {!selectedSnapshotId ? (
+                {!selectedSnapshot ? (
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
                     <i className="fa-solid fa-microscope" style={{ fontSize: 48, marginBottom: 16, opacity: 0.5 }} />
                     <div style={{ fontSize: 14 }}>请在左侧选择一道 Query 查看诊断快照</div>
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <i className="fa-solid fa-keyboard" style={{ color: '#3b82f6' }} /> 输入与基准 (Input & Ground Truth)
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
-                          <div style={{ padding: '6px 12px', background: '#f1f5f9', borderBottom: '1px solid #e2e8f0', fontSize: 12, fontWeight: 600, color: '#475569' }}>User Query</div>
-                          <div style={{ padding: 12, fontSize: 13, color: '#1e293b', fontFamily: 'monospace' }}>授信额度变更后，系统如何重新计算客户的保证金比例？</div>
-                        </div>
-                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
-                          <div style={{ padding: '6px 12px', background: '#f1f5f9', borderBottom: '1px solid #e2e8f0', fontSize: 12, fontWeight: 600, color: '#475569' }}>Expected Answer (标准答案)</div>
-                          <div style={{ padding: 12, fontSize: 13, color: '#10b981', fontFamily: 'monospace' }}>系统将在额度变更生效后的下一个自然日凌晨，根据新的授信等级（A/B/C/D），套用《保证金阶梯费率表(2023版)》自动重算。如果等级下降，需在3个工作日内补足差额。</div>
-                        </div>
-                        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, overflow: 'hidden' }}>
-                          <div style={{ padding: '6px 12px', background: '#dcfce7', borderBottom: '1px solid #bbf7d0', fontSize: 12, fontWeight: 600, color: '#166534', display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <i className="fa-solid fa-quote-left" /> Ground Truth Context (标准引文)
-                          </div>
-                          <div style={{ padding: 12, fontSize: 13, color: '#15803d', fontFamily: 'monospace', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-                            【来源: 《2023企业授信与保证金管理办法》 第4页】\n第三条 保证金比例的动态调整机制\n当客户授信额度发生变更时，系统将在额度变更生效后的下一个自然日凌晨触发重算逻辑。重算依据是新的授信等级，具体套用《保证金阶梯费率表(2023版)》（A级5%，B级8%，C级12%，D级20%）。注：若评级下降导致保证金不足，客户须在3个工作日内补缴，否则将触发风控熔断。
-                          </div>
-                        </div>
-                      </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                    <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>输入 Query</div>
+                      <div style={{ fontSize: 13, color: '#0f172a', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>{selectedSnapshot.query}</div>
                     </div>
-
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <i className="fa-solid fa-database" style={{ color: '#f59e0b' }} /> 检索快照 (Retrieved Contexts)
-                      </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        <div style={{ background: '#1e1e1e', borderRadius: 8, overflow: 'hidden' }}>
-                          <div style={{ padding: '6px 12px', background: '#2d2d2d', borderBottom: '1px solid #404040', fontSize: 12, color: '#a3a3a3', display: 'flex', justifyContent: 'space-between' }}>
-                            <span>Chunk 1</span>
-                            <span>Score: 0.892</span>
-                          </div>
-                          <div style={{ padding: 12, fontSize: 13, color: '#d4d4d4', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
-                            第三条 保证金比例的动态调整机制\n当客户授信额度发生变更时，系统将在额度变更生效后的下一个自然日凌晨触发重算逻辑...
-                          </div>
-                        </div>
-                        <div style={{ background: '#1e1e1e', borderRadius: 8, overflow: 'hidden' }}>
-                          <div style={{ padding: '6px 12px', background: '#2d2d2d', borderBottom: '1px solid #404040', fontSize: 12, color: '#a3a3a3', display: 'flex', justifyContent: 'space-between' }}>
-                            <span>Chunk 2</span>
-                            <span>Score: 0.751</span>
-                          </div>
-                          <div style={{ padding: 12, fontSize: 13, color: '#d4d4d4', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
-                            附录：保证金阶梯费率表\n等级A：5%\n等级B：8%\n等级C：12%\n等级D：20%\n注：若评级下降导致保证金不足，客户须在3个工作日内补缴。
-                          </div>
-                        </div>
-                      </div>
+                    <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>预期答案</div>
+                      <div style={{ fontSize: 13, color: '#0f172a', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>{qaMap.get(selectedSnapshot.qa_id)?.expected_answer || '暂无'}</div>
                     </div>
-
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <i className="fa-solid fa-robot" style={{ color: '#8b5cf6' }} /> 实际生成 (Actual Output)
-                      </div>
-                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
-                        <div style={{ padding: '6px 12px', background: '#f1f5f9', borderBottom: '1px solid #e2e8f0', fontSize: 12, fontWeight: 600, color: '#475569' }}>LLM Answer</div>
-                        <div style={{ padding: 12, fontSize: 13, color: '#1e293b', fontFamily: 'monospace', lineHeight: 1.6 }}>
-                          根据检索到的知识，授信额度变更后，系统会在变更生效的下一个自然日凌晨触发重算。重算依据是新的授信等级对应的保证金费率（A级5%，B级8%，C级12%，D级20%）。如果因为等级下降导致保证金不足，客户需要在3个工作日内补缴差额。
-                        </div>
-                      </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>检索快照</div>
+                      {(selectedSnapshot.retrieved_chunks || []).length === 0 ? (
+                        <div style={{ padding: 12, border: '1px solid #e2e8f0', borderRadius: 8, color: '#94a3b8' }}>暂无检索片段</div>
+                      ) : (
+                        (selectedSnapshot.retrieved_chunks || []).map((chunk, idx) => (
+                          <div key={idx} style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 8, padding: 10, fontSize: 12, color: '#334155', fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>
+                            {chunk}
+                          </div>
+                        ))
+                      )}
                     </div>
-
-                    <div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <i className="fa-solid fa-chart-bar" style={{ color: '#10b981' }} /> 单题得分 (Query Metrics)
-                      </div>
-                      <div style={{ display: 'flex', gap: 12 }}>
-                        <div style={{ flex: 1, padding: 12, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                          <div style={{ fontSize: 12, color: '#166534', fontWeight: 600 }}>Context Recall</div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: '#15803d', marginTop: 4 }}>0.98</div>
-                        </div>
-                        <div style={{ flex: 1, padding: 12, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                          <div style={{ fontSize: 12, color: '#166534', fontWeight: 600 }}>Context Precision</div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: '#15803d', marginTop: 4 }}>0.95</div>
-                        </div>
-                        <div style={{ flex: 1, padding: 12, background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                          <div style={{ fontSize: 12, color: '#166534', fontWeight: 600 }}>Faithfulness</div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: '#15803d', marginTop: 4 }}>1.00</div>
-                        </div>
-                        <div style={{ flex: 1, padding: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                          <div style={{ fontSize: 12, color: '#991b1b', fontWeight: 600 }}>Answer Similarity</div>
-                          <div style={{ fontSize: 20, fontWeight: 800, color: '#b91c1c', marginTop: 4 }}>0.68</div>
-                        </div>
-                      </div>
+                    <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                      <div style={{ fontSize: 12, color: '#64748b', marginBottom: 6 }}>实际生成</div>
+                      <div style={{ fontSize: 13, color: '#0f172a', fontFamily: 'monospace', whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{selectedSnapshot.actual_answer || '暂无'}</div>
                     </div>
                   </div>
                 )}

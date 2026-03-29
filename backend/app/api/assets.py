@@ -1,26 +1,18 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 from typing import List
+from sqlalchemy import delete as sa_delete
 from app.db.database import get_session
-from app.db.models import TestSuite, GoldenQA, TargetConfig
+from app.db.models import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot, ParseRun
 from app.schemas import TestSuiteCreate, TestSuiteUpdate, GoldenQACreate, GoldenQAUpdate
-import json
-from pathlib import Path
 
 router = APIRouter()
-
-PROCESS_FILE = Path(__file__).parent.parent / "static" / "eval_process_template.json"
-
-def load_process_payload() -> dict:
-    with PROCESS_FILE.open("r", encoding="utf-8") as f:
-        return json.load(f)
 
 @router.get("/assets/bootstrap")
 def get_assets_bootstrap(session: Session = Depends(get_session)):
     suites = session.exec(select(TestSuite)).all()
     targets = session.exec(select(TargetConfig)).all()
     qas = session.exec(select(GoldenQA)).all()
-    process_payload = load_process_payload()
     qa_count_map: dict[str, int] = {}
     for qa in qas:
         qa_count_map[qa.suite_id] = qa_count_map.get(qa.suite_id, 0) + 1
@@ -37,7 +29,7 @@ def get_assets_bootstrap(session: Session = Depends(get_session)):
     return {
         "suite_cards": suite_cards,
         "targets": targets,
-        "non_db_materials": process_payload.get("non_db_materials", {}),
+        "non_db_materials": {},
     }
 
 @router.post("/suites/", response_model=TestSuite)
@@ -63,6 +55,21 @@ def update_suite(suite_id: str, body: TestSuiteUpdate, session: Session = Depend
     session.commit()
     session.refresh(suite)
     return suite
+
+@router.delete("/suites/{suite_id}")
+def delete_suite(suite_id: str, session: Session = Depends(get_session)):
+    suite = session.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(status_code=404, detail="suite not found")
+    run_ids = session.exec(select(EvalRun.id).where(EvalRun.suite_id == suite_id)).all()
+    if run_ids:
+        session.exec(sa_delete(TraceSnapshot).where(TraceSnapshot.run_id.in_(run_ids)))
+    session.exec(sa_delete(EvalRun).where(EvalRun.suite_id == suite_id))
+    session.exec(sa_delete(ParseRun).where(ParseRun.suite_id == suite_id))
+    session.exec(sa_delete(GoldenQA).where(GoldenQA.suite_id == suite_id))
+    session.delete(suite)
+    session.commit()
+    return {"ok": True}
 
 @router.post("/golden_qa/", response_model=GoldenQA)
 def create_golden_qa(body: GoldenQACreate, session: Session = Depends(get_session)):
@@ -106,17 +113,4 @@ def delete_golden_qa(qa_id: str, session: Session = Depends(get_session)):
 
 @router.get("/suites/{suite_id}/docs")
 def get_suite_docs(suite_id: str):
-    return [
-        {
-            "id": f"doc-{suite_id}-1",
-            "filename": "mock_document_a.pdf",
-            "size": "2.4 MB",
-            "uploaded_at": "2026-03-29T10:00:00Z"
-        },
-        {
-            "id": f"doc-{suite_id}-2",
-            "filename": "mock_document_b.docx",
-            "size": "1.1 MB",
-            "uploaded_at": "2026-03-29T10:05:00Z"
-        }
-    ]
+    return []

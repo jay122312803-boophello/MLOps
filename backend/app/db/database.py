@@ -1,11 +1,9 @@
-from sqlalchemy import text
 from sqlmodel import SQLModel, Session, create_engine
 import psycopg2
 from psycopg2 import sql
 from app.settings import settings
 
 engine = create_engine(settings.database_url, pool_pre_ping=True)
-LEGACY_TABLES = ["tracesnapshot", "evalrun", "goldenqa", "targetconfig", "testsuite"]
 
 
 def ensure_database_exists() -> None:
@@ -28,10 +26,6 @@ def ensure_database_exists() -> None:
 
 
 def create_db_and_tables() -> None:
-    with engine.begin() as conn:
-        conn.execute(text("SELECT 1"))
-        for table_name in LEGACY_TABLES:
-            conn.execute(text(f'DROP TABLE IF EXISTS "{table_name}" CASCADE'))
     SQLModel.metadata.create_all(engine)
 
 

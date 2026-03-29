@@ -13,6 +13,7 @@ type AssetCenterProps = {
   targets: TargetConfig[]
   createSuite: UseMutationResult<TestSuite, Error, { name: string; description?: string }, unknown>
   updateSuite: UseMutationResult<TestSuite, Error, { suite_id: string; name: string; description?: string }, unknown>
+  deleteSuite: UseMutationResult<{ ok: boolean }, Error, { suite_id: string }, unknown>
   createTarget: UseMutationResult<TargetConfig, Error, { name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }, unknown>
   createGoldenQa: UseMutationResult<GoldenQA, Error, { suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
   updateGoldenQa: UseMutationResult<GoldenQA, Error, { qa_id: string; suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
@@ -31,6 +32,7 @@ export function AssetCenter({
   targets,
   createSuite,
   updateSuite,
+  deleteSuite,
   createTarget,
   createGoldenQa,
   updateGoldenQa,
@@ -179,7 +181,7 @@ export function AssetCenter({
                   setCurrentSuiteId('')
                   onSelectedSuiteIdChange('')
                 }}
-                onDeleteDoc={() => showToast('success', '演示: 文档已删除')}
+                onDeleteDoc={() => showToast('error', '文档删除接口暂未接入')}
                 onOpenCreateQa={() => {
                   setEditingQa(null)
                   setShowQaModal(true)
@@ -216,11 +218,26 @@ export function AssetCenter({
                   setEditingSuite(suite)
                   setShowSuiteDrawer(true)
                 }}
-                onDeleteSuite={() => {
+                onDeleteSuite={(suiteId) => {
                   setConfirmDialog({
                     title: '删除测试集',
-                    description: '当前版本未接入测试集删除接口，仅演示确认框样式。',
-                    onConfirm: () => showToast('error', '删除测试集接口暂未接入')
+                    description: '删除后测试集及其关联问答、运行记录将被移除，无法恢复。',
+                    details: [{ label: '测试集 ID', value: suiteId }],
+                    onConfirm: () => {
+                      deleteSuite.mutate(
+                        { suite_id: suiteId },
+                        {
+                          onSuccess: () => {
+                            if (currentSuiteId === suiteId) {
+                              setCurrentSuiteId('')
+                              onSelectedSuiteIdChange('')
+                            }
+                            showToast('success', '测试集已删除')
+                          },
+                          onError: (error) => showToast('error', error.message)
+                        }
+                      )
+                    }
                   })
                 }}
               />
@@ -301,7 +318,7 @@ export function AssetCenter({
         details={confirmDialog?.details || []}
         confirmText="确认删除"
         danger
-        pending={deleteGoldenQa.isPending || deleteTarget.isPending}
+        pending={deleteGoldenQa.isPending || deleteTarget.isPending || deleteSuite.isPending}
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => {
           if (!confirmDialog) return

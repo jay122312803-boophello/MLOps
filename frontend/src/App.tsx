@@ -16,6 +16,7 @@ function App() {
     runsQuery,
     createSuite,
     updateSuite,
+    deleteSuite,
     createTarget,
     createGoldenQa,
     updateGoldenQa,
@@ -119,6 +120,7 @@ function App() {
             targets={targetsQuery.data || []}
             createSuite={createSuite}
             updateSuite={updateSuite}
+            deleteSuite={deleteSuite}
             createTarget={createTarget}
             createGoldenQa={createGoldenQa}
             updateGoldenQa={updateGoldenQa}
@@ -138,6 +140,7 @@ function App() {
             targets={targetsQuery.data || []}
             createSuite={createSuite}
             updateSuite={updateSuite}
+            deleteSuite={deleteSuite}
             createTarget={createTarget}
             createGoldenQa={createGoldenQa}
             updateGoldenQa={updateGoldenQa}

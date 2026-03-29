@@ -58,10 +58,7 @@ export type RunProcess = {
   status: string
   target_system_version?: string | null
   steps: RunProcessStep[]
-  non_db_materials: {
-    mock_documents?: string[]
-    mock_notes?: string[]
-  }
+  non_db_materials: Record<string, never>
   error_message?: string | null
 }
 

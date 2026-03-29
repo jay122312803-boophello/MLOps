@@ -25,6 +25,8 @@ const DEFAULT_ROUTES = {
 type ApiFieldKey = keyof typeof DEFAULT_ROUTES
 type GroupKey = 'ingestion' | 'inference' | 'lifecycle'
 const OPTIONAL_API_KEYS: ApiFieldKey[] = ['trigger_vectorize', 'parse_status', 'retrieve_only', 'generate_only', 'sandbox_status']
+const DEFAULT_MANAGEMENT_URL = 'http://10.88.36.61:23018'
+const DEFAULT_INFERENCE_URL = 'http://10.88.36.61:23118'
 
 const API_GROUPS: Array<{ key: GroupKey; title: string; subtitle: string; items: Array<{ key: ApiFieldKey; label: string }> }> = [
   {
@@ -63,6 +65,9 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
   const [targetName, setTargetName] = useState('')
   const [targetApiUrl, setTargetApiUrl] = useState('')
   const [targetToken, setTargetToken] = useState('')
+  const [adapterMode, setAdapterMode] = useState<'generic' | 'internal_v1'>('generic')
+  const [managementUrl, setManagementUrl] = useState(DEFAULT_MANAGEMENT_URL)
+  const [inferenceUrl, setInferenceUrl] = useState(DEFAULT_INFERENCE_URL)
   const [routes, setRoutes] = useState<Record<ApiFieldKey, string>>({ ...DEFAULT_ROUTES })
   const [apiQueryReq, setApiQueryReq] = useState('payload.question')
   const [apiQueryResAns, setApiQueryResAns] = useState('$.data.answer')
@@ -105,6 +110,16 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
         setTargetApiUrl(target.api_url)
         setTargetToken(target.auth_token || '')
         const schema = (target.schema_mapping as any) || {}
+        const internalConfig = schema.internal_v1 || {}
+        if (schema.adapter_type === 'internal_v1') {
+          setAdapterMode('internal_v1')
+          setManagementUrl(internalConfig.management_url || schema.management_url || target.api_url || DEFAULT_MANAGEMENT_URL)
+          setInferenceUrl(internalConfig.inference_url || schema.inference_url || DEFAULT_INFERENCE_URL)
+        } else {
+          setAdapterMode('generic')
+          setManagementUrl(DEFAULT_MANAGEMENT_URL)
+          setInferenceUrl(DEFAULT_INFERENCE_URL)
+        }
         const capabilities = schema.capabilities || {}
         const ingestion = capabilities.ingestion || {}
         const inference = capabilities.inference || {}
@@ -157,6 +172,9 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
         setTargetName('')
         setTargetApiUrl('')
         setTargetToken('')
+        setAdapterMode('generic')
+        setManagementUrl(DEFAULT_MANAGEMENT_URL)
+        setInferenceUrl(DEFAULT_INFERENCE_URL)
         setRoutes({ ...DEFAULT_ROUTES })
         setApiQueryReq('payload.question')
         setApiQueryResAns('$.data.answer')
@@ -298,17 +316,51 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
             <input className="form-input" style={{ background: '#fff' }} value={targetName} onChange={(e) => setTargetName(e.target.value)} placeholder="例如：开发环境 RAG" />
           </div>
           <div className="form-item">
-            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>
-              默认地址
-              <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
-            </label>
-            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>用于未指定完整域名的子路由。</div>
-            <input className="form-input" style={{ background: '#fff' }} value={targetApiUrl} onChange={(e) => setTargetApiUrl(e.target.value)} placeholder="例如：http://mock-rag.local/api" />
+            <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>接入模式</label>
+            <select
+              className="form-input"
+              style={{ background: '#fff' }}
+              value={adapterMode}
+              onChange={(e) => setAdapterMode(e.target.value as 'generic' | 'internal_v1')}
+            >
+              <option value="generic">通用路由配置</option>
+              <option value="internal_v1">内部系统适配器</option>
+            </select>
           </div>
+          {adapterMode === 'internal_v1' ? (
+            <>
+              <div className="form-item">
+                <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>
+                  控制面 API URL
+                  <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
+                </label>
+                <input className="form-input" style={{ background: '#fff' }} value={managementUrl} onChange={(e) => setManagementUrl(e.target.value)} placeholder={DEFAULT_MANAGEMENT_URL} />
+              </div>
+              <div className="form-item">
+                <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>
+                  数据面 API URL
+                  <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
+                </label>
+                <input className="form-input" style={{ background: '#fff' }} value={inferenceUrl} onChange={(e) => setInferenceUrl(e.target.value)} placeholder={DEFAULT_INFERENCE_URL} />
+              </div>
+            </>
+          ) : null}
+          {adapterMode === 'generic' ? (
+            <div className="form-item">
+              <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>
+                默认地址
+                <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
+              </label>
+              <div style={{ fontSize: 12, color: '#64748b', marginBottom: 8 }}>用于未指定完整域名的子路由。</div>
+              <input className="form-input" style={{ background: '#fff' }} value={targetApiUrl} onChange={(e) => setTargetApiUrl(e.target.value)} placeholder="例如：http://your-rag-service/api" />
+            </div>
+          ) : null}
           <div className="form-item">
             <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>认证令牌</label>
             <input className="form-input" style={{ background: '#fff' }} value={targetToken} onChange={(e) => setTargetToken(e.target.value)} placeholder="Bearer Token" />
           </div>
+          {adapterMode === 'generic' ? (
+          <>
           <div className="asset-borderless-title" style={{ marginTop: 24, marginBottom: 16, fontWeight: 800, fontSize: 14 }}>能力分组接口配置</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {API_GROUPS.map((group) => {
@@ -458,65 +510,84 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
               )
             })}
           </div>
+          </>
+          ) : (
+            <div style={{ marginTop: 18, padding: '12px 14px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', color: '#475569', fontSize: 13, lineHeight: 1.7 }}>
+              已启用内部系统适配器。路由映射与九步流水线由后端统一处理，当前仅需配置控制面与数据面地址。
+            </div>
+          )}
         </div>
         <div className="drawer-footer" style={{ padding: '16px 24px', borderTop: '1px solid rgba(226,232,240,0.8)', display: 'flex', justifyContent: 'flex-end', gap: 12, background: 'white' }}>
           <button className="btn btn-outline" onClick={onClose}>取消</button>
           <button
             className="btn btn-primary"
-            disabled={!targetName.trim() || !targetApiUrl.trim() || isPending}
+            disabled={!targetName.trim() || (adapterMode === 'internal_v1' ? (!managementUrl.trim() || !inferenceUrl.trim()) : !targetApiUrl.trim()) || isPending}
             onClick={() => {
+              const internalSchema = {
+                adapter_type: 'internal_v1',
+                management_url: managementUrl.trim(),
+                inference_url: inferenceUrl.trim(),
+                internal_v1: {
+                  management_url: managementUrl.trim(),
+                  inference_url: inferenceUrl.trim(),
+                  poll_max_retries: 60,
+                  poll_interval_seconds: 5,
+                  request_timeout_seconds: 60
+                }
+              }
+              const genericSchema = {
+                default_base_url: targetApiUrl,
+                global_token: targetToken || undefined,
+                capabilities: {
+                  ingestion: {
+                    create_sandbox: routes.create_sandbox,
+                    upload_file: routes.upload_file,
+                    trigger_vectorize: routes.trigger_vectorize,
+                    parse_status: routes.parse_status
+                  },
+                  inference: {
+                    query_e2e: routes.query_e2e,
+                    retrieve_only: routes.retrieve_only,
+                    generate_only: routes.generate_only
+                  },
+                  lifecycle: {
+                    cleanup: routes.cleanup,
+                    sandbox_status: routes.sandbox_status
+                  }
+                },
+                auth_overrides: authOverrides,
+                request_response_mapping: {
+                  upload_file: {
+                    file_field: apiUploadField,
+                    kb_id_location: apiUploadKbLoc,
+                    kb_id_field: apiUploadKbField
+                  },
+                  query_e2e: {
+                    request_query_path: apiQueryReq,
+                    response_answer_path: apiQueryResAns,
+                    response_context_path: apiQueryResCtx
+                  }
+                },
+                api_create_sandbox: routes.create_sandbox,
+                api_upload_file: routes.upload_file,
+                api_query: routes.query_e2e,
+                api_cleanup: routes.cleanup,
+                api_query_req: apiQueryReq,
+                api_query_res_ans: apiQueryResAns,
+                api_query_res_ctx: apiQueryResCtx,
+                api_upload_field: apiUploadField,
+                api_upload_kb_loc: apiUploadKbLoc,
+                api_upload_kb_field: apiUploadKbField,
+                api_create_sandbox_token: tokenEnabled.create_sandbox ? tokenValues.create_sandbox : undefined,
+                api_upload_file_token: tokenEnabled.upload_file ? tokenValues.upload_file : undefined,
+                api_query_token: tokenEnabled.query_e2e ? tokenValues.query_e2e : undefined,
+                api_cleanup_token: tokenEnabled.cleanup ? tokenValues.cleanup : undefined
+              }
               onSave({
                 name: targetName,
-                api_url: targetApiUrl,
+                api_url: adapterMode === 'internal_v1' ? managementUrl.trim() : targetApiUrl,
                 auth_token: targetToken || undefined,
-                schema_mapping: {
-                  default_base_url: targetApiUrl,
-                  global_token: targetToken || undefined,
-                  capabilities: {
-                    ingestion: {
-                      create_sandbox: routes.create_sandbox,
-                      upload_file: routes.upload_file,
-                      trigger_vectorize: routes.trigger_vectorize,
-                      parse_status: routes.parse_status
-                    },
-                    inference: {
-                      query_e2e: routes.query_e2e,
-                      retrieve_only: routes.retrieve_only,
-                      generate_only: routes.generate_only
-                    },
-                    lifecycle: {
-                      cleanup: routes.cleanup,
-                      sandbox_status: routes.sandbox_status
-                    }
-                  },
-                  auth_overrides: authOverrides,
-                  request_response_mapping: {
-                    upload_file: {
-                      file_field: apiUploadField,
-                      kb_id_location: apiUploadKbLoc,
-                      kb_id_field: apiUploadKbField
-                    },
-                    query_e2e: {
-                      request_query_path: apiQueryReq,
-                      response_answer_path: apiQueryResAns,
-                      response_context_path: apiQueryResCtx
-                    }
-                  },
-                  api_create_sandbox: routes.create_sandbox,
-                  api_upload_file: routes.upload_file,
-                  api_query: routes.query_e2e,
-                  api_cleanup: routes.cleanup,
-                  api_query_req: apiQueryReq,
-                  api_query_res_ans: apiQueryResAns,
-                  api_query_res_ctx: apiQueryResCtx,
-                  api_upload_field: apiUploadField,
-                  api_upload_kb_loc: apiUploadKbLoc,
-                  api_upload_kb_field: apiUploadKbField,
-                  api_create_sandbox_token: tokenEnabled.create_sandbox ? tokenValues.create_sandbox : undefined,
-                  api_upload_file_token: tokenEnabled.upload_file ? tokenValues.upload_file : undefined,
-                  api_query_token: tokenEnabled.query_e2e ? tokenValues.query_e2e : undefined,
-                  api_cleanup_token: tokenEnabled.cleanup ? tokenValues.cleanup : undefined
-                }
+                schema_mapping: adapterMode === 'internal_v1' ? internalSchema : genericSchema
               })
             }}
           >

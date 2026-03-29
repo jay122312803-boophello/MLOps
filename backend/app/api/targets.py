@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 from typing import List
-from sqlalchemy import func
+from sqlalchemy import delete as sa_delete
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
 from app.db.database import get_session
-from app.db.models import TargetConfig, EvalRun
+from app.db.models import TargetConfig, EvalRun, TraceSnapshot, ParseRun
 from app.schemas import TargetConfigCreate, TargetConfigUpdate
 
 router = APIRouter()
@@ -48,12 +48,11 @@ def delete_target(target_id: str, session: Session = Depends(get_session)):
     target = session.get(TargetConfig, target_id)
     if not target:
         raise HTTPException(status_code=404, detail="target not found")
-    used_count = int(
-        session.exec(select(func.count()).select_from(EvalRun).where(EvalRun.target_id == target_id)).first()
-        or 0
-    )
-    if used_count > 0:
-        raise HTTPException(status_code=409, detail="target has related evaluation runs")
+    run_ids = session.exec(select(EvalRun.id).where(EvalRun.target_id == target_id)).all()
+    if run_ids:
+        session.exec(sa_delete(TraceSnapshot).where(TraceSnapshot.run_id.in_(run_ids)))
+    session.exec(sa_delete(EvalRun).where(EvalRun.target_id == target_id))
+    session.exec(sa_delete(ParseRun).where(ParseRun.target_id == target_id))
     session.delete(target)
     session.commit()
     return {"ok": True}

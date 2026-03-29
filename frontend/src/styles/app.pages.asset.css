@@ -136,7 +136,7 @@
 .confirm-modal-detail-value { color: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 15px; }
 .confirm-modal-footer { background: #fff; padding: 14px 20px 18px; }
 
-.toast { position: fixed; top: 18px; right: 18px; z-index: 70; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow-md); background: white; font-size: 14px; }
+.toast { position: fixed; top: 18px; right: 18px; z-index: 20050; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow-md); background: white; font-size: 14px; }
 .toast-success { border-color: rgba(16,185,129,0.35); background: rgba(16,185,129,0.10); color: #065f46; }
 .toast-error { border-color: rgba(239,68,68,0.35); background: rgba(239,68,68,0.10); color: #991b1b; }
 
