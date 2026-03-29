@@ -22,6 +22,17 @@ class GoldenQA(SQLModel, table=True):
     reference_context: Optional[str] = None
 
 
+class TestDocument(SQLModel, table=True):
+    __tablename__ = "test_document"
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    suite_id: str = Field(foreign_key="test_suite.id")
+    filename: str
+    stored_path: str
+    file_size: int = Field(default=0)
+    mime_type: Optional[str] = None
+    uploaded_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class TargetConfig(SQLModel, table=True):
     __tablename__ = "target_config"
     id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

@@ -1,4 +1,5 @@
 import type { UseMutationResult } from '@tanstack/react-query'
+import { createPortal } from 'react-dom'
 import type { GoldenQA, TargetConfig, TestSuite } from '../../types/eval'
 import { QaModal } from '../QaModal'
 import { SuiteDrawer } from '../SuiteDrawer'
@@ -152,12 +153,15 @@ export function AssetOverlayStack({
         }}
       />
 
-      {toast ? (
-        <div className={`toast ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}>
-          <i className={`fa-solid ${toast.type === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation'}`} />
-          <span>{toast.message}</span>
-        </div>
-      ) : null}
+      {toast
+        ? createPortal(
+            <div className={`toast ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}>
+              <i className={`fa-solid ${toast.type === 'success' ? 'fa-circle-check' : 'fa-circle-exclamation'}`} />
+              <span>{toast.message}</span>
+            </div>,
+            document.body
+          )
+        : null}
     </>
   )
 }

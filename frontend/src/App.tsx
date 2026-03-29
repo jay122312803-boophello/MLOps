@@ -9,6 +9,7 @@ import { MainLayout } from './layouts/MainLayout'
 function App() {
   const [selectedSuite, setSelectedSuite] = useState('')
   const location = useLocation()
+  const schedulePollingEnabled = location.pathname.startsWith('/scheduling/')
 
   const {
     suitesQuery,
@@ -21,6 +22,8 @@ function App() {
     createGoldenQa,
     updateGoldenQa,
     deleteGoldenQa,
+    uploadSuiteDoc,
+    deleteSuiteDoc,
     updateTarget,
     deleteTarget,
     pingTarget,
@@ -33,7 +36,7 @@ function App() {
     parseRunsQuery,
     useSuiteQas,
     useSuiteDocs
-  } = useEvalPlatform()
+  } = useEvalPlatform(schedulePollingEnabled)
 
   const suiteQasQuery = useSuiteQas(selectedSuite)
   const suiteDocsQuery = useSuiteDocs(selectedSuite)
@@ -125,6 +128,8 @@ function App() {
             createGoldenQa={createGoldenQa}
             updateGoldenQa={updateGoldenQa}
             deleteGoldenQa={deleteGoldenQa}
+            uploadSuiteDoc={uploadSuiteDoc}
+            deleteSuiteDoc={deleteSuiteDoc}
             updateTarget={updateTarget}
             deleteTarget={deleteTarget}
             pingTarget={pingTarget}
@@ -145,6 +150,8 @@ function App() {
             createGoldenQa={createGoldenQa}
             updateGoldenQa={updateGoldenQa}
             deleteGoldenQa={deleteGoldenQa}
+            uploadSuiteDoc={uploadSuiteDoc}
+            deleteSuiteDoc={deleteSuiteDoc}
             updateTarget={updateTarget}
             deleteTarget={deleteTarget}
             pingTarget={pingTarget}

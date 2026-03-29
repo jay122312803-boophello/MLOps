@@ -1,12 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi import UploadFile, File
 from sqlmodel import Session, select
 from typing import List
 from sqlalchemy import delete as sa_delete
+from pathlib import Path
+import os
+import uuid
 from app.db.database import get_session
-from app.db.models import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot, ParseRun
+from app.db.models import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot, ParseRun, TestDocument
 from app.schemas import TestSuiteCreate, TestSuiteUpdate, GoldenQACreate, GoldenQAUpdate
 
 router = APIRouter()
+STORAGE_ROOT = Path(__file__).resolve().parents[2] / "storage" / "test_docs"
 
 @router.get("/assets/bootstrap")
 def get_assets_bootstrap(session: Session = Depends(get_session)):
@@ -67,8 +72,22 @@ def delete_suite(suite_id: str, session: Session = Depends(get_session)):
     session.exec(sa_delete(EvalRun).where(EvalRun.suite_id == suite_id))
     session.exec(sa_delete(ParseRun).where(ParseRun.suite_id == suite_id))
     session.exec(sa_delete(GoldenQA).where(GoldenQA.suite_id == suite_id))
+    docs = session.exec(select(TestDocument).where(TestDocument.suite_id == suite_id)).all()
+    for doc in docs:
+        if doc.stored_path:
+            try:
+                os.remove(doc.stored_path)
+            except FileNotFoundError:
+                pass
+    session.exec(sa_delete(TestDocument).where(TestDocument.suite_id == suite_id))
     session.delete(suite)
     session.commit()
+    suite_dir = STORAGE_ROOT / suite_id
+    if suite_dir.exists():
+        try:
+            suite_dir.rmdir()
+        except OSError:
+            pass
     return {"ok": True}
 
 @router.post("/golden_qa/", response_model=GoldenQA)
@@ -112,5 +131,72 @@ def delete_golden_qa(qa_id: str, session: Session = Depends(get_session)):
     return {"ok": True}
 
 @router.get("/suites/{suite_id}/docs")
-def get_suite_docs(suite_id: str):
-    return []
+def get_suite_docs(suite_id: str, session: Session = Depends(get_session)):
+    docs = session.exec(
+        select(TestDocument).where(TestDocument.suite_id == suite_id).order_by(TestDocument.uploaded_at.desc())
+    ).all()
+    return [
+        {
+            "id": doc.id,
+            "filename": doc.filename,
+            "size": f"{round(doc.file_size / 1024, 1)} KB" if doc.file_size < 1024 * 1024 else f"{round(doc.file_size / (1024 * 1024), 2)} MB",
+            "uploaded_at": doc.uploaded_at.isoformat(),
+            "mime_type": doc.mime_type,
+            "file_size": doc.file_size,
+        }
+        for doc in docs
+    ]
+
+
+@router.post("/suites/{suite_id}/docs")
+async def upload_suite_doc(
+    suite_id: str,
+    file: UploadFile = File(...),
+    session: Session = Depends(get_session)
+):
+    suite = session.get(TestSuite, suite_id)
+    if not suite:
+        raise HTTPException(status_code=404, detail="suite not found")
+    safe_name = Path(file.filename or f"file_{uuid.uuid4().hex}").name
+    suite_dir = STORAGE_ROOT / suite_id
+    suite_dir.mkdir(parents=True, exist_ok=True)
+    stored_name = f"{uuid.uuid4().hex}_{safe_name}"
+    stored_path = suite_dir / stored_name
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="empty file")
+    with stored_path.open("wb") as f:
+        f.write(content)
+    doc = TestDocument(
+        suite_id=suite_id,
+        filename=safe_name,
+        stored_path=str(stored_path),
+        file_size=len(content),
+        mime_type=file.content_type,
+    )
+    session.add(doc)
+    session.commit()
+    session.refresh(doc)
+    return {
+        "id": doc.id,
+        "filename": doc.filename,
+        "size": f"{round(doc.file_size / 1024, 1)} KB" if doc.file_size < 1024 * 1024 else f"{round(doc.file_size / (1024 * 1024), 2)} MB",
+        "uploaded_at": doc.uploaded_at.isoformat(),
+        "mime_type": doc.mime_type,
+        "file_size": doc.file_size,
+    }
+
+
+@router.delete("/suites/{suite_id}/docs/{doc_id}")
+def delete_suite_doc(suite_id: str, doc_id: str, session: Session = Depends(get_session)):
+    doc = session.get(TestDocument, doc_id)
+    if not doc or doc.suite_id != suite_id:
+        raise HTTPException(status_code=404, detail="doc not found")
+    if doc.stored_path:
+        try:
+            os.remove(doc.stored_path)
+        except FileNotFoundError:
+            pass
+    session.delete(doc)
+    session.commit()
+    return {"ok": True}

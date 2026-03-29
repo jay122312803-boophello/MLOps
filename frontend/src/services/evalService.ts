@@ -4,7 +4,7 @@ import type { EvalRun, GoldenQA, RunLiveMetrics, RunProcess, TargetConfig, TestS
 
 const api = axios.create({ baseURL: '/api' })
 
-export function useEvalPlatform() {
+export function useEvalPlatform(schedulePollingEnabled = false) {
   const queryClient = useQueryClient()
 
   const suitesQuery = useQuery({
@@ -20,7 +20,7 @@ export function useEvalPlatform() {
   const runsQuery = useQuery({
     queryKey: ['runs'],
     queryFn: async () => (await api.get<EvalRun[]>('/evals/runs')).data,
-    refetchInterval: 10000
+    refetchInterval: schedulePollingEnabled ? 10000 : false
   })
 
   const createSuite = useMutation({
@@ -153,6 +153,25 @@ export function useEvalPlatform() {
       enabled: !!suiteId
     })
 
+  const uploadSuiteDoc = useMutation({
+    mutationFn: async (payload: { suite_id: string; file: File }) => {
+      const formData = new FormData()
+      formData.append('file', payload.file)
+      return (await api.post<any>(`/suites/${payload.suite_id}/docs`, formData)).data
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['docs', variables.suite_id] })
+    }
+  })
+
+  const deleteSuiteDoc = useMutation({
+    mutationFn: async (payload: { suite_id: string; doc_id: string }) =>
+      (await api.delete<{ ok: boolean }>(`/suites/${payload.suite_id}/docs/${payload.doc_id}`)).data,
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['docs', variables.suite_id] })
+    }
+  })
+
   const sandboxesQuery = useQuery({
     queryKey: ['sandboxes'],
     queryFn: async () => (await api.get<any[]>('/sandboxes')).data
@@ -166,7 +185,7 @@ export function useEvalPlatform() {
   const parseRunsQuery = useQuery({
     queryKey: ['parse-runs'],
     queryFn: async () => (await api.get<any[]>('/parse-runs')).data,
-    refetchInterval: 10000
+    refetchInterval: schedulePollingEnabled ? 10000 : false
   })
 
   const createParseRun = useMutation({
@@ -203,6 +222,8 @@ export function useEvalPlatform() {
     deleteParseRun,
     useSuiteQas,
     useSuiteDocs,
+    uploadSuiteDoc,
+    deleteSuiteDoc,
     useRunSnapshots,
     useRunProcess,
     useRunLiveMetrics

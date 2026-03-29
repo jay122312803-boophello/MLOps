@@ -18,6 +18,8 @@ type AssetCenterProps = {
   createGoldenQa: UseMutationResult<GoldenQA, Error, { suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
   updateGoldenQa: UseMutationResult<GoldenQA, Error, { qa_id: string; suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
   deleteGoldenQa: UseMutationResult<{ ok: boolean }, Error, { qa_id: string; suite_id: string }, unknown>
+  uploadSuiteDoc: UseMutationResult<any, Error, { suite_id: string; file: File }, unknown>
+  deleteSuiteDoc: UseMutationResult<{ ok: boolean }, Error, { suite_id: string; doc_id: string }, unknown>
   updateTarget: UseMutationResult<TargetConfig, Error, { target_id: string; name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }, unknown>
   deleteTarget: UseMutationResult<{ ok: boolean }, Error, { target_id: string }, unknown>
   pingTarget: UseMutationResult<{ ok: boolean; status_code: number }, Error, { target_id: string }, unknown>
@@ -37,6 +39,8 @@ export function AssetCenter({
   createGoldenQa,
   updateGoldenQa,
   deleteGoldenQa,
+  uploadSuiteDoc,
+  deleteSuiteDoc,
   updateTarget,
   deleteTarget,
   pingTarget,
@@ -122,13 +126,27 @@ export function AssetCenter({
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (!file) return
+    if (!file || !currentSuiteId) return
     setIsImporting(true)
+    if (suiteActiveTab === 'docs') {
+      uploadSuiteDoc.mutate(
+        { suite_id: currentSuiteId, file },
+        {
+          onSuccess: () => showToast('success', '测试文档上传成功'),
+          onError: (error) => showToast('error', error.message),
+          onSettled: () => {
+            setIsImporting(false)
+            if (uploadInputRef.current) uploadInputRef.current.value = ''
+          }
+        }
+      )
+      return
+    }
     setTimeout(() => {
       setIsImporting(false)
       if (uploadInputRef.current) uploadInputRef.current.value = ''
-      showToast('success', `成功导入 ${suiteActiveTab === 'docs' ? '1 份测试文档' : '20 条黄金问答对'}`)
-    }, 1500)
+      showToast('error', 'QA 批量导入接口暂未接入')
+    }, 300)
   }
 
   return (
@@ -181,7 +199,23 @@ export function AssetCenter({
                   setCurrentSuiteId('')
                   onSelectedSuiteIdChange('')
                 }}
-                onDeleteDoc={() => showToast('error', '文档删除接口暂未接入')}
+                onDeleteDoc={(docId) => {
+                  if (!currentSuiteId) return
+                  setConfirmDialog({
+                    title: '删除测试文档',
+                    description: '删除后该文档将被移除，无法恢复。',
+                    details: [{ label: '文档 ID', value: docId }],
+                    onConfirm: () => {
+                      deleteSuiteDoc.mutate(
+                        { suite_id: currentSuiteId, doc_id: docId },
+                        {
+                          onSuccess: () => showToast('success', '文档已删除'),
+                          onError: (error) => showToast('error', error.message)
+                        }
+                      )
+                    }
+                  })
+                }}
                 onOpenCreateQa={() => {
                   setEditingQa(null)
                   setShowQaModal(true)
@@ -318,7 +352,7 @@ export function AssetCenter({
         details={confirmDialog?.details || []}
         confirmText="确认删除"
         danger
-        pending={deleteGoldenQa.isPending || deleteTarget.isPending || deleteSuite.isPending}
+        pending={deleteGoldenQa.isPending || deleteTarget.isPending || deleteSuite.isPending || deleteSuiteDoc.isPending}
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => {
           if (!confirmDialog) return
