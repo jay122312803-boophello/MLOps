@@ -37,47 +37,28 @@ def execute_internal_v1_flow(
     )
 
     space_id = run.target_system_version
-    is_new_sandbox = space_id.startswith("kb_") if space_id else True
 
     kn_ids = []
     simple_chunks: list[str] = []
 
-    if is_new_sandbox:
-        local_files = internal_cfg.get("upload_files") if isinstance(internal_cfg.get("upload_files"), list) else []
-        setup = adapter.setup_environment(
-            space_name=f"mlops-test-{run.id[:6]}",
-            description=f"run-{run.run_id}",
-            local_files=[str(file_item) for file_item in local_files],
-            file_field=str(internal_cfg.get("upload_file_field", "file")),
-        )
-        space_id = str(setup.get("space_id", ""))
-        kn_ids = [str(item) for item in (setup.get("kn_ids") or [])]
-        
-        for kn_id in kn_ids[:3]:
-            chunk_nodes = adapter.fetch_chunks(kn_id)
-            for node in chunk_nodes[:3]:
+    # Pre-flight Check: Verify spaceId still exists
+    try:
+        adapter.execute_diagnostic_step("step6_poll_file_list", {"target_space_id": space_id, "space_id": space_id})
+    except Exception as exc:
+        raise InternalV1AdapterError(f"该沙箱在远端测试环境中已被物理清理，无法进行评测: spaceId={space_id}")
+
+    # Fetch some chunks for display from MongoDB instead of remote to save time
+    try:
+        from app.core.mongo import MongoDBClient
+        db = MongoDBClient.get_db()
+        snapshot = db.chunk_snapshots.find_one({"space_id": space_id})
+        if snapshot and "raw_data" in snapshot:
+            for node in snapshot["raw_data"][:3]:
                 for paragraph in node.get("paragraphs", []):
                     if isinstance(paragraph, str) and paragraph.strip():
                         simple_chunks.append(paragraph.strip())
-    else:
-        # Pre-flight Check: Verify spaceId still exists
-        try:
-            adapter.execute_diagnostic_step("step6_poll_file_list", {"target_space_id": space_id, "space_id": space_id})
-        except Exception as exc:
-            raise InternalV1AdapterError(f"沙箱在远端已丢失或不可访问: spaceId={space_id}, {exc}")
-
-        # Fetch some chunks for display from MongoDB instead of remote to save time
-        try:
-            from app.core.mongo import MongoDBClient
-            db = MongoDBClient.get_db()
-            snapshot = db.chunk_snapshots.find_one({"space_id": space_id})
-            if snapshot and "raw_data" in snapshot:
-                for node in snapshot["raw_data"][:3]:
-                    for paragraph in node.get("paragraphs", []):
-                        if isinstance(paragraph, str) and paragraph.strip():
-                            simple_chunks.append(paragraph.strip())
-        except Exception:
-            pass
+    except Exception:
+        pass
 
     for qa in qas:
         qa_result = adapter.execute_qa(query=qa.query, space_id=space_id)

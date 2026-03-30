@@ -18,6 +18,7 @@ type SchedulingCenterProps = {
   parseRuns: any[]
   runEval: UseMutationResult<{ run_id: string; task_id: string }, Error, { suite_id: string; target_id: string; target_system_version?: string }, unknown>
   deleteRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
+  retryRun: UseMutationResult<{ ok: boolean; task_id: string; run_id: string }, Error, { run_id: string }, unknown>
   syncSandbox: UseMutationResult<{ ok: boolean; status: string }, Error, { sandbox_id: string }, unknown>
   deleteSandbox: UseMutationResult<{ ok: boolean }, Error, { sandbox_id: string }, unknown>
   createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string; background?: boolean }, unknown>
@@ -38,6 +39,7 @@ export function SchedulingCenter({
   parseRuns,
   runEval,
   deleteRun,
+  retryRun,
   syncSandbox,
   deleteSandbox,
   createParseRun,
@@ -371,6 +373,21 @@ export function SchedulingCenter({
                   }
                 }
               )
+            }
+          })
+        }}
+        onRetryRun={(run) => {
+          retryRun.mutate({ run_id: run.id }, {
+            onSuccess: () => {
+              setOptimisticRun({
+                id: run.id,
+                run_id: run.run_id,
+                status: 'PENDING',
+                created_at: run.created_at || new Date().toISOString()
+              })
+              setLiveRunId(run.id)
+              setLiveDrawerTab('overview')
+              setShowLiveDrawer(true)
             }
           })
         }}

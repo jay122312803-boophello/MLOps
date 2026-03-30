@@ -47,8 +47,8 @@ export function RunDiagnosisDrawer({ open, onClose, run, initialTab = 'overview'
   })
 
   const suiteQasQuery = useQuery({
-    queryKey: ['suite-qas', run?.suite_id],
-    queryFn: async () => (await api.get<GoldenQA[]>(`/suites/${run?.suite_id}/qas`)).data,
+    queryKey: ['qas', run?.suite_id],
+    queryFn: async () => (await api.get<GoldenQA[]>(`/suites/${run?.suite_id}/golden_qa`)).data,
     enabled: !!run?.suite_id && open && liveDrawerTab === 'diagnostic'
   })
 

@@ -95,6 +95,11 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs'] })
   })
 
+  const retryRun = useMutation({
+    mutationFn: async (payload: { run_id: string }) => (await api.post<{ ok: boolean; task_id: string; run_id: string }>(`/evals/runs/${payload.run_id}/retry`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['runs'] })
+  })
+
   const updateTarget = useMutation({
     mutationFn: async (payload: { target_id: string; name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }) =>
       (await api.put<TargetConfig>(`/targets/${payload.target_id}`, {
@@ -256,6 +261,7 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     deleteGoldenQa,
     runEval,
     deleteRun,
+    retryRun,
     updateTarget,
     deleteTarget,
     pingTarget,

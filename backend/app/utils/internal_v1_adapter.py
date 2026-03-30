@@ -118,7 +118,7 @@ class InternalV1Adapter:
                             "user_id": "mlops_eval",
                             "retrieval_way": "dense",
                             "if_rag": True,
-                            "vector_filter_cond": {"filter_ext_1": ["{{target_space_id}}"]},
+                            "space_id": "{{target_space_id}}",
                             "vector_limit": 10,
                             "rerank_score_threshold": 0.1,
                         },

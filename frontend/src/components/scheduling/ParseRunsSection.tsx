@@ -83,10 +83,14 @@ export function ParseRunsSection({
           <tbody>
             {parseRuns.map((pr) => (
               <tr key={pr.id}>
-                <td style={{ fontWeight: 600, color: '#0f172a' }} className="monitor-cell-mono">{pr.id}</td>
-                <td>
-                  <span className={`status-text ${pr.status === 'COMPLETED' ? 'success' : pr.status === 'RUNNING' ? 'pending' : 'error'}`}>
-                    <i className={pr.status === 'COMPLETED' ? 'fa-solid fa-circle-check' : pr.status === 'RUNNING' ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-circle-xmark'} /> {pr.status}
+                <td style={{ fontWeight: 600, color: '#0f172a' }} className="monitor-cell-mono" title={pr.id}>{pr.id.substring(0, 8)}</td>
+                <td style={{ textAlign: 'left' }}>
+                  <span 
+                    className={`status-text ${pr.status === 'COMPLETED' ? 'success' : pr.status === 'RUNNING' ? 'pending' : 'error'}`}
+                    title={pr.status}
+                    style={{ display: 'inline-flex', alignItems: 'center' }}
+                  >
+                    <i className={`${pr.status === 'COMPLETED' ? 'fa-solid fa-circle-check' : pr.status === 'RUNNING' ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-circle-xmark'} fa-lg`} />
                   </span>
                 </td>
                 <td style={{ color: '#334155' }}>{pr.suite_name || suites.find((s) => s.id === pr.suite_id)?.name || '-'}</td>

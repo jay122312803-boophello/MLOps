@@ -35,6 +35,7 @@ type EvalRunsSectionProps = {
   onOpenTraceRun: (runId: string) => void
   onOpenDiagnosis: (run: EvalRun) => void
   onDeleteRun: (run: EvalRun) => void
+  onRetryRun?: (run: EvalRun) => void
 }
 
 export function EvalRunsSection({
@@ -68,7 +69,8 @@ export function EvalRunsSection({
   onRunEval,
   onOpenTraceRun,
   onOpenDiagnosis,
-  onDeleteRun
+  onDeleteRun,
+  onRetryRun
 }: EvalRunsSectionProps) {
   return (
     <div className="panel-frame scheduling-panel-shell">
@@ -93,20 +95,20 @@ export function EvalRunsSection({
             menuClassName="sandbox-mode-menu"
             value={draftVersion}
             onChange={setDraftVersion}
+            disabled={!draftTargetId}
             options={[
-              { label: '➕ 新建沙箱 (临时)', value: 'new' },
               ...sandboxes
-                .filter((sb) => sb.status === 'ACTIVE' && (!draftTargetId || sb.target_id === draftTargetId) && (!draftSuiteId || sb.suite_id === draftSuiteId))
+                .filter((sb) => sb.status === 'ACTIVE' && sb.target_id === draftTargetId && (!draftSuiteId || sb.suite_id === draftSuiteId))
                 .map((sb) => ({ label: `🔗 ${sb.target_name || sb.target_id} (spaceId: ${sb.space_id})`, value: sb.space_id }))
             ]}
-            placeholder="知识库模式"
+            placeholder="选择评测沙箱"
           />
         </div>
         <div className="asset-toolbar-right">
           <button
             className="btn btn-primary"
             style={{ padding: '6px 16px', borderRadius: 6, fontWeight: 600, fontSize: 13 }}
-            disabled={!draftSuiteId || !draftTargetId || runEvalPending}
+            disabled={!draftSuiteId || !draftTargetId || !draftVersion || runEvalPending}
             onClick={onRunEval}
           >
             <i className="fa-solid fa-rocket" style={{ marginRight: 6 }} /> 发起评测
@@ -143,10 +145,13 @@ export function EvalRunsSection({
                 <td style={{ padding: '12px 16px' }}>
                   <div className="run-task-info">
                     <div className="run-task-suite">
-                      <i className="fa-regular fa-folder-open" /> {suiteNameMap[run.suite_id] || '-'}
+                      <i className="fa-regular fa-folder-open" /> 测试集: {suiteNameMap[run.suite_id] || '-'}
                     </div>
                     <div className="run-task-target">
-                      <i className="fa-solid fa-server" /> {targetNameMap[run.target_id] || '-'}
+                      <i className="fa-solid fa-server" /> 环境: {targetNameMap[run.target_id] || '-'}
+                    </div>
+                    <div className="run-task-sandbox" style={{ fontSize: 11, color: '#94a3b8', marginTop: 4 }}>
+                      <i className="fa-solid fa-box-archive" /> 沙箱: {run.target_system_version || '未知'}
                     </div>
                   </div>
                 </td>
@@ -170,6 +175,11 @@ export function EvalRunsSection({
                 </td>
                 <td style={{ padding: '12px 16px' }}>
                   <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
+                    {onRetryRun && run.status === 'FAILED' && (
+                      <button className="run-op-btn info" data-tooltip="重新评测" onClick={() => onRetryRun(run)}>
+                        <i className="fa-solid fa-rotate-right" />
+                      </button>
+                    )}
                     <button className="run-op-btn primary" data-tooltip="诊断分析：查看该任务的流水线、分布和日志" onClick={() => onOpenDiagnosis(run)}>
                       <i className="fa-solid fa-microscope" />
                     </button>

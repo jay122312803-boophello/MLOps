@@ -549,7 +549,7 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
       <div className="run-drawer-mask" onClick={onClose} />
       <aside className="run-drawer open" style={{ width: 'min(1200px, 96vw)' }}>
         <div className="run-drawer-header">
-          <div style={{ fontWeight: 800 }}>分块快照诊断 - {runId}</div>
+          <div style={{ fontWeight: 800 }} title={runId}>分块快照诊断 - {runId.substring(0, 8)}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button className="btn btn-outline btn-sm" onClick={retryAndRun} disabled={runningStep}>
               <i className={`fa-solid ${runningStep ? 'fa-spinner fa-spin' : 'fa-rotate-right'}`} /> 重试任务
@@ -745,17 +745,18 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
                       })}
                     </div>
                   </div>
-                  <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden', display: 'grid', gridTemplateRows: '1fr 1fr' }}>
-                    <div style={{ borderBottom: '1px solid #e2e8f0', padding: 0, overflow: 'hidden', background: '#0b1220', color: '#dbeafe', display: 'flex', flexDirection: 'column' }}>
-                      <div style={{ fontWeight: 700, padding: '12px 12px 8px 12px', flexShrink: 0 }}>Request</div>
-                      <div style={{ padding: '0 12px 12px 12px', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                  <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ borderBottom: '1px solid #e2e8f0', padding: 0, background: '#0b1220', color: '#dbeafe', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+                      <div style={{ fontWeight: 700, padding: '12px 12px 8px 12px' }}>Request</div>
+                      <div style={{ padding: '0 12px 12px 12px', display: 'flex', flexDirection: 'column' }}>
                         <div style={{ fontSize: 12, marginBottom: 8, color: '#94a3b8', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
                           {String(selectedStepPayload?.trace?.request?.method || 'GET')} {String(selectedStepPayload?.trace?.request?.url || 'URL_NOT_READY')}
                         </div>
                         <textarea
                           style={{
                             width: '100%',
-                            flex: 1,
+                            minHeight: 80,
+                            maxHeight: '30vh',
                             background: 'transparent',
                             color: '#dbeafe',
                             border: '1px solid #1e293b',
@@ -763,7 +764,7 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
                             padding: 8,
                             fontSize: 12,
                             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                            resize: 'none',
+                            resize: 'vertical',
                             outline: 'none',
                           }}
                           value={isEditingBody ? requestBodyEdit : (selectedStepPayload?.trace?.request?.body ? JSON.stringify(selectedStepPayload.trace.request.body, null, 2) : '')}
@@ -775,7 +776,7 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
                         />
                       </div>
                     </div>
-                    <div style={{ padding: 12, overflow: 'auto', background: '#111827', color: '#d1fae5' }}>
+                    <div style={{ padding: 12, overflow: 'auto', flex: 1, background: '#111827', color: '#d1fae5' }}>
                       <div style={{ fontWeight: 700, marginBottom: 8, color: (selectedStepPayload?.error_message || globalError) ? '#fecaca' : '#86efac' }}>
                         Response {(selectedStepPayload?.error_message || globalError?.message) ? `(ERROR: ${selectedStepPayload?.error_message || globalError?.message})` : ''}
                       </div>
