@@ -316,11 +316,17 @@ class InternalV1Adapter:
         fields: dict[str, Any],
         file_field: str,
         file_path: Path,
+        upload_filename: str | None = None,
         headers: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         if not file_path.exists():
             raise InternalV1AdapterError(f"上传文件不存在: {file_path}")
-        body, boundary = self._build_multipart_body({k: str(v) for k, v in fields.items()}, file_path, file_field=file_field)
+        body, boundary = self._build_multipart_body(
+            {k: str(v) for k, v in fields.items()},
+            file_path,
+            file_field=file_field,
+            upload_filename=upload_filename,
+        )
         url = self._join_url(base_url, path)
         request_headers = self._build_headers(headers)
         request_headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
@@ -332,7 +338,7 @@ class InternalV1Adapter:
             "url": url,
             "headers": self._safe_headers(request_headers),
             "params": {},
-            "body": {"fields": fields, file_field: file_path.name},
+            "body": {"fields": fields, file_field: upload_filename or file_path.name},
             "started_at": started_at,
         }
         try:
@@ -420,6 +426,7 @@ class InternalV1Adapter:
                 fields=fields,
                 file_field=file_field,
                 file_path=Path(str(file_value)),
+                upload_filename=str(context.get("upload_filename") or context.get("file_name") or Path(str(file_value)).name),
                 headers=merged_headers if isinstance(merged_headers, dict) else {},
             )
         else:
@@ -437,7 +444,13 @@ class InternalV1Adapter:
         extracted = self._apply_extract(response_cfg.get("extract") or {}, data, context) if isinstance(response_cfg.get("extract"), dict) else {}
         return data, trace, extracted
 
-    def _build_multipart_body(self, fields: dict[str, str], file_path: Path, file_field: str = "file") -> tuple[bytes, str]:
+    def _build_multipart_body(
+        self,
+        fields: dict[str, str],
+        file_path: Path,
+        file_field: str = "file",
+        upload_filename: str | None = None,
+    ) -> tuple[bytes, str]:
         boundary = f"----MLOpsBoundary{uuid.uuid4().hex}"
         lines: list[bytes] = []
         for key, value in fields.items():
@@ -452,7 +465,7 @@ class InternalV1Adapter:
         lines.extend(
             [
                 f"--{boundary}\r\n".encode(),
-                f'Content-Disposition: form-data; name="{file_field}"; filename="{file_path.name}"\r\n'.encode(),
+                f'Content-Disposition: form-data; name="{file_field}"; filename="{upload_filename or file_path.name}"\r\n'.encode(),
                 b"Content-Type: application/octet-stream\r\n\r\n",
                 content,
                 b"\r\n",
@@ -626,6 +639,27 @@ class InternalV1Adapter:
             "request": request_view,
         }
 
+    def _extract_repeated_file_names(self, response: dict[str, Any]) -> set[str]:
+        payload = response.get("data")
+        if isinstance(payload, list):
+            rows = payload
+        elif isinstance(payload, dict):
+            if isinstance(payload.get("rows"), list):
+                rows = payload.get("rows") or []
+            elif isinstance(payload.get("data"), list):
+                rows = payload.get("data") or []
+            elif payload.get("fileName"):
+                rows = [payload]
+            else:
+                rows = []
+        else:
+            rows = []
+        return {
+            str(item.get("fileName"))
+            for item in rows
+            if isinstance(item, dict) and bool(item.get("repeated")) and item.get("fileName")
+        }
+
     def execute_diagnostic_step(self, step_key: str, context: dict[str, Any], overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         overrides = overrides or {}
         next_context = dict(context or {})
@@ -654,8 +688,32 @@ class InternalV1Adapter:
             probe_file_path = str(overrides.get("probe_file_path") or next_context.get("probe_file_path") or "")
             if not probe_file_path:
                 raise InternalV1AdapterError("缺少 probe_file_path，无法上传文件")
+            space_id = overrides.get("space_id") or overrides.get("target_space_id") or next_context.get("space_id") or next_context.get("target_space_id")
+            if not space_id:
+                upload_url = None
+                endpoint = ((self.templates.get("endpoints") or {}).get("step3_upload_file") or {})
+                req_cfg = endpoint.get("request") if isinstance(endpoint.get("request"), dict) else {}
+                base_name = endpoint.get("base", "management")
+                base_url = self.config.management_url if base_name == "management" else self.config.inference_url
+                path = req_cfg.get("path")
+                if isinstance(path, str) and path:
+                    upload_url = self._join_url(base_url, path)
+                raise InternalV1AdapterError(
+                    "缺少 space_id，无法上传文件。请先执行步骤2获取空间ID。",
+                    trace={
+                        "request": {
+                            "method": "POST",
+                            "url": upload_url,
+                            "body": {"fields": {"spaceId": None}, "file": Path(probe_file_path).name},
+                        },
+                        "response": {"status_code": None, "body": {"message": "space_id missing"}},
+                    },
+                )
+            overrides["space_id"] = str(space_id)
+            overrides["target_space_id"] = str(space_id)
             overrides["current_file_path"] = probe_file_path
             overrides["file_field"] = str(overrides.get("file_field") or next_context.get("file_field") or "file")
+            overrides["upload_filename"] = str(overrides.get("upload_filename") or next_context.get("upload_filename") or Path(probe_file_path).name)
         if step == "step8_fetch_chunks":
             kn_id = overrides.get("kn_id") or next_context.get("kn_id")
             if not kn_id:
@@ -679,6 +737,43 @@ class InternalV1Adapter:
                 generated_run_id = uuid.uuid4().hex[:8]
                 overrides["run_id"] = generated_run_id
                 next_context["run_id"] = generated_run_id
+        if step == "step5_save_file":
+            save_list = overrides.get("upload_save_list") if isinstance(overrides.get("upload_save_list"), list) else (
+                next_context.get("upload_save_list") if isinstance(next_context.get("upload_save_list"), list) else []
+            )
+            check_list = next_context.get("upload_check_list") if isinstance(next_context.get("upload_check_list"), list) else []
+            if not check_list and save_list:
+                check_list = [
+                    {"fileName": item.get("fileName")}
+                    for item in save_list
+                    if isinstance(item, dict) and item.get("fileName")
+                ]
+            repeated_names = {
+                str(name)
+                for name in (next_context.get("repeated_file_names") if isinstance(next_context.get("repeated_file_names"), list) else [])
+                if name
+            }
+            space_id = overrides.get("space_id") or overrides.get("target_space_id") or next_context.get("space_id") or next_context.get("target_space_id")
+            if check_list and space_id:
+                precheck_context = dict(next_context)
+                precheck_context.update(overrides)
+                precheck_context["space_id"] = str(space_id)
+                precheck_context["target_space_id"] = str(space_id)
+                precheck_context["upload_check_list"] = check_list
+                check_data, _, check_extracted = self._execute_endpoint("step4_check_file", precheck_context)
+                next_context.update(check_extracted)
+                repeated_names = repeated_names | self._extract_repeated_file_names(check_data)
+            next_context["repeated_file_names"] = sorted(repeated_names) if repeated_names else []
+            if save_list:
+                normalized: list[dict[str, Any]] = []
+                for item in save_list:
+                    if not isinstance(item, dict):
+                        continue
+                    one = dict(item)
+                    if str(one.get("fileName") or "") in repeated_names:
+                        one["operationType"] = 2
+                    normalized.append(one)
+                overrides["upload_save_list"] = normalized
 
         run_context = dict(next_context)
         run_context.update(overrides)
@@ -711,6 +806,35 @@ class InternalV1Adapter:
         data, trace, extracted = self._execute_endpoint(step, run_context)
         next_context.update(extracted)
 
+        if step == "step2_get_space_id":
+            space_id = next_context.get("target_space_id") or next_context.get("space_id")
+            if isinstance(space_id, list):
+                space_id = space_id[0] if space_id else None
+            if not space_id:
+                pages = ((data.get("data") or {}).get("pages") or [])
+                expected_name = str(run_context.get("space_name") or "")
+                valid_pages = [
+                    item for item in pages
+                    if isinstance(item, dict) and item.get("id") is not None and str(item.get("id")) != "-1"
+                ]
+                matched = None
+                if expected_name:
+                    matched = next(
+                        (
+                            item for item in valid_pages
+                            if str(item.get("name") or "") == expected_name
+                        ),
+                        None,
+                    )
+                if not matched and valid_pages:
+                    matched = sorted(valid_pages, key=lambda x: str(x.get("createTime") or ""), reverse=True)[0]
+                if matched is not None:
+                    space_id = matched.get("id")
+            if not space_id:
+                raise InternalV1AdapterError("步骤2未获取到 space_id，请检查 spaceList 返回与 space_name 是否一致。", trace=trace)
+            next_context["target_space_id"] = str(space_id)
+            next_context["space_id"] = str(space_id)
+
         if "target_space_id" in next_context and "space_id" not in next_context:
             next_context["space_id"] = next_context["target_space_id"]
 
@@ -722,6 +846,37 @@ class InternalV1Adapter:
             next_context["uploaded_files"] = [*prev, uploaded]
             next_context["upload_check_list"] = [{"fileName": item.get("fileName", "")} for item in next_context["uploaded_files"]]
             next_context["upload_save_list"] = [{"id": item.get("id"), "fileName": item.get("fileName")} for item in next_context["uploaded_files"]]
+        if step == "step4_check_file":
+            repeated_names = self._extract_repeated_file_names(data)
+            next_context["repeated_file_names"] = sorted(repeated_names) if repeated_names else []
+            if repeated_names:
+                save_list = next_context.get("upload_save_list") if isinstance(next_context.get("upload_save_list"), list) else []
+                normalized: list[dict[str, Any]] = []
+                for item in save_list:
+                    if not isinstance(item, dict):
+                        continue
+                    one = dict(item)
+                    if str(one.get("fileName") or "") in repeated_names:
+                        one["operationType"] = 2
+                    normalized.append(one)
+                next_context["upload_save_list"] = normalized
+        if step == "step5_save_file":
+            repeated_names = {
+                str(name)
+                for name in (next_context.get("repeated_file_names") if isinstance(next_context.get("repeated_file_names"), list) else [])
+                if name
+            }
+            if repeated_names:
+                save_list = next_context.get("upload_save_list") if isinstance(next_context.get("upload_save_list"), list) else []
+                normalized: list[dict[str, Any]] = []
+                for item in save_list:
+                    if not isinstance(item, dict):
+                        continue
+                    one = dict(item)
+                    if str(one.get("fileName") or "") in repeated_names:
+                        one["operationType"] = 2
+                    normalized.append(one)
+                next_context["upload_save_list"] = normalized
         if step == "step6_poll_file_list":
             pages = ((data.get("data") or {}).get("pages") or [])
             publish_ids = [item.get("id") for item in pages if isinstance(item.get("id"), int)]

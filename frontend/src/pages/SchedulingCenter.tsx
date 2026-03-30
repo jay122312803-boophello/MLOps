@@ -21,6 +21,7 @@ type SchedulingCenterProps = {
   deleteSandbox: UseMutationResult<{ ok: boolean }, Error, { sandbox_id: string }, unknown>
   createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string }, unknown>
   deleteParseRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
+  retryParseRun: UseMutationResult<{ ok: boolean; task_id: string; run_id: string }, Error, { run_id: string }, unknown>
   onOpenTraceRun: (runId: string) => void
   scheduleSection?: '解析与分块' | '检索与回答' | '沙箱管理'
   refetchRuns?: () => void
@@ -40,6 +41,7 @@ export function SchedulingCenter({
   deleteSandbox,
   createParseRun,
   deleteParseRun,
+  retryParseRun,
   onOpenTraceRun,
   scheduleSection = '检索与回答',
   refetchRuns,
@@ -159,7 +161,12 @@ export function SchedulingCenter({
 
   const filteredParseRuns = useMemo(() => {
     if (!parseSearchText.trim()) return parseRuns
-    return (parseRuns || []).filter((pr) => pr.id.includes(parseSearchText.trim()))
+    const keyword = parseSearchText.trim()
+    return (parseRuns || []).filter((pr) =>
+      pr.id.includes(keyword) ||
+      (pr.suite_name || '').includes(keyword) ||
+      (pr.target_name || '').includes(keyword)
+    )
   }, [parseRuns, parseSearchText])
 
   if (scheduleSection === '沙箱管理') {
@@ -233,6 +240,7 @@ export function SchedulingCenter({
           setParseSearchText={setParseSearchText}
           createParsePending={createParseRun.isPending}
           deleteParsePending={deleteParseRun.isPending}
+          retryParsePending={retryParseRun.isPending}
           onCreateParse={() => {
             if (!draftSuiteId || !draftTargetId) return alert('请先选择测试集和目标环境')
             createParseRun.mutate({ suite_id: draftSuiteId, target_id: draftTargetId })
@@ -244,6 +252,16 @@ export function SchedulingCenter({
               details: [{ label: '任务 ID', value: runId }],
               onConfirm: () => {
                 deleteParseRun.mutate({ run_id: runId })
+              }
+            })
+          }}
+          onRetryParseRun={(runId) => {
+            setConfirmDialog({
+              title: '重试解析任务',
+              description: '将清空当前任务的过程状态与中间结果，并重新执行解析流程。',
+              details: [{ label: '任务 ID', value: runId }],
+              onConfirm: () => {
+                retryParseRun.mutate({ run_id: runId })
               }
             })
           }}

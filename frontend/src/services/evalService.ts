@@ -221,6 +221,11 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['parse-runs'] })
   })
 
+  const retryParseRun = useMutation({
+    mutationFn: async (payload: { run_id: string }) => (await api.post<{ ok: boolean; task_id: string; run_id: string }>(`/parse-runs/${payload.run_id}/retry`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['parse-runs'] })
+  })
+
   return {
     suitesQuery,
     targetsQuery,
@@ -242,6 +247,7 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     deleteSandbox,
     createParseRun,
     deleteParseRun,
+    retryParseRun,
     useSuiteQas,
     useSuiteDocs,
     uploadSuiteDoc,

@@ -76,15 +76,17 @@ export function TargetDiagnosticDrawer({
   }
 
   const runAll = async () => {
+    let rollingContext: Record<string, unknown> = contextState
     for (const step of DIAG_STEPS) {
       const result = await onExecuteStep({
         target_id: target.id,
         step_key: step.key,
-        context: contextState,
+        context: rollingContext,
         overrides: mergedOverrides
       })
       setStepLogs((prev) => ({ ...prev, [step.key]: result }))
-      setContextState(result.context || {})
+      rollingContext = result.context || {}
+      setContextState(rollingContext)
       setSelectedStepKey(step.key)
       if (!result.ok) break
     }

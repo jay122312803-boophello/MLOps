@@ -34,6 +34,7 @@ function App() {
     deleteSandbox,
     createParseRun,
     deleteParseRun,
+    retryParseRun,
     sandboxesQuery,
     parseRunsQuery,
     useSuiteQas,
@@ -73,6 +74,7 @@ function App() {
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
             deleteParseRun={deleteParseRun}
+            retryParseRun={retryParseRun}
             scheduleSection="解析与分块"
             refetchRuns={runsQuery.refetch}
             refetchParseRuns={parseRunsQuery.refetch}
@@ -92,6 +94,7 @@ function App() {
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
             deleteParseRun={deleteParseRun}
+            retryParseRun={retryParseRun}
             scheduleSection="检索与回答"
             refetchRuns={runsQuery.refetch}
             refetchParseRuns={parseRunsQuery.refetch}
@@ -111,6 +114,7 @@ function App() {
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
             deleteParseRun={deleteParseRun}
+            retryParseRun={retryParseRun}
             scheduleSection="沙箱管理"
             refetchRuns={runsQuery.refetch}
             refetchParseRuns={parseRunsQuery.refetch}
