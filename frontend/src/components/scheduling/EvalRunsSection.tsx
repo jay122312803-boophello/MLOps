@@ -156,10 +156,16 @@ export function EvalRunsSection({
                   </div>
                 </td>
                 <td style={{ padding: '12px 16px' }}>
-                  <div className="run-metrics-badges">
-                    <span className="run-metric-badge perfect" title="Perfect">P {getRunResultMetrics(run).perfect}</span>
-                    <span className="run-metric-badge hallucination" title="Hallucination">H {getRunResultMetrics(run).hallucination}</span>
-                    <span className="run-metric-badge no-recall" title="No Recall">N {getRunResultMetrics(run).noRecall}</span>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', fontSize: '12px', fontWeight: 600, background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0' }} title="Perfect">
+                      <i className="fa-solid fa-check-circle" style={{ fontSize: '10px' }} /> {getRunResultMetrics(run).perfect}
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', fontSize: '12px', fontWeight: 600, background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca' }} title="Hallucination">
+                      <i className="fa-solid fa-ghost" style={{ fontSize: '10px' }} /> {getRunResultMetrics(run).hallucination}
+                    </span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '2px 8px', borderRadius: '12px', fontSize: '12px', fontWeight: 600, background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' }} title="No Recall">
+                      <i className="fa-solid fa-magnifying-glass-minus" style={{ fontSize: '10px' }} /> {getRunResultMetrics(run).noRecall}
+                    </span>
                   </div>
                 </td>
                 <td style={{ padding: '12px 16px' }}>
@@ -174,16 +180,34 @@ export function EvalRunsSection({
                   </div>
                 </td>
                 <td style={{ padding: '12px 16px' }}>
-                  <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
+                  <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-start' }}>
                     {onRetryRun && run.status === 'FAILED' && (
-                      <button className="run-op-btn info" data-tooltip="重新评测" onClick={() => onRetryRun(run)}>
+                      <button 
+                        onClick={() => onRetryRun(run)}
+                        title="重新评测"
+                        style={{ width: '32px', height: '32px', borderRadius: '6px', border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}
+                        onMouseEnter={(e) => { e.currentTarget.style.color = '#3b82f6'; e.currentTarget.style.borderColor = '#bfdbfe'; e.currentTarget.style.background = '#eff6ff' }}
+                        onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.background = '#fff' }}
+                      >
                         <i className="fa-solid fa-rotate-right" />
                       </button>
                     )}
-                    <button className="run-op-btn primary" data-tooltip="诊断分析：查看该任务的流水线、分布和日志" onClick={() => onOpenDiagnosis(run)}>
+                    <button 
+                      onClick={() => onOpenDiagnosis(run)}
+                      title="诊断分析"
+                      style={{ width: '32px', height: '32px', borderRadius: '6px', border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}
+                      onMouseEnter={(e) => { e.currentTarget.style.color = '#3b82f6'; e.currentTarget.style.borderColor = '#bfdbfe'; e.currentTarget.style.background = '#eff6ff' }}
+                      onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.background = '#fff' }}
+                    >
                       <i className="fa-solid fa-microscope" />
                     </button>
-                    <button className="run-op-btn danger" data-tooltip="删除评测：移除该 Run 及关联快照" onClick={() => onDeleteRun(run)}>
+                    <button 
+                      onClick={() => onDeleteRun(run)}
+                      title="删除评测"
+                      style={{ width: '32px', height: '32px', borderRadius: '6px', border: '1px solid #e2e8f0', background: '#fff', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}
+                      onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.borderColor = '#fecaca'; e.currentTarget.style.background = '#fef2f2' }}
+                      onMouseLeave={(e) => { e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = '#e2e8f0'; e.currentTarget.style.background = '#fff' }}
+                    >
                       <i className="fa-solid fa-trash" />
                     </button>
                   </div>
