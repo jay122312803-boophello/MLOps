@@ -62,7 +62,52 @@ def execute_internal_v1_flow(
 
     for qa in qas:
         qa_result = adapter.execute_qa(query=qa.query, space_id=space_id)
-        retrieved_chunks = simple_chunks[:5]
+        
+        # Extract real chunks with metadata from chat_trace
+        retrieved_chunks = []
+        try:
+            trace_events = qa_result.get("trace", [])
+            for event in trace_events:
+                if event.get("event") == "chat_trace":
+                    data = event.get("data", {})
+                    if isinstance(data, str):
+                        data = json.loads(data)
+                    
+                    # Extract from search_result -> context_items
+                    search_result = data.get("search_result", {})
+                    context_items = search_result.get("context_items", [])
+                    
+                    # Also try direct context_items just in case
+                    if not context_items:
+                        context_items = data.get("context_items", [])
+
+                    for item in context_items:
+                        # Handle both nested 'retrieved_file' and flat structures
+                        retrieved_file = item.get("retrieved_file", {}) or item
+                        
+                        # Get document name
+                        file_detail = retrieved_file.get("file_detail", {})
+                        doc_name = file_detail.get("name") or retrieved_file.get("kn_id", "Unknown")
+                        
+                        # Get similarity score
+                        score = retrieved_file.get("similarity", 0.0)
+                        
+                        # Get chunk text
+                        context = item.get("context") or retrieved_file.get("raw_content", "") or item.get("text", "")
+                        
+                        if context:
+                            retrieved_chunks.append({
+                                "text": context,
+                                "score": score,
+                                "doc_name": doc_name
+                            })
+        except Exception:
+            pass
+
+        # Fallback to simple chunks if no real chunks found (e.g. non-rag query)
+        if not retrieved_chunks:
+            retrieved_chunks = [{"text": chunk, "score": 0.0, "doc_name": "Unknown"} for chunk in simple_chunks[:5]]
+
         snapshot = TraceSnapshot(
             run_id=run.id,
             qa_id=qa.id,

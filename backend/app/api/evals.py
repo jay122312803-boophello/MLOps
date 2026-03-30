@@ -142,9 +142,9 @@ def get_eval_process(run_id: str, session: Session = Depends(get_session)):
         eval_status = "failed"
     teardown_status = "done" if run.status == "COMPLETED" else ("failed" if run.status == "FAILED" else "waiting")
     progress = [
-        {"key": "setup", "title": "环境初始化", "status": setup_status, "logs": [], "duration_seconds": 0},
+        {"key": "init", "title": "沙箱连通性检查", "status": setup_status, "logs": [], "duration_seconds": 0},
         {"key": "evaluate", "title": f"执行问答评测 ({snapshots_done}/{qa_total})", "status": eval_status, "logs": [], "duration_seconds": 0},
-        {"key": "teardown", "title": "收尾清理", "status": teardown_status, "logs": [], "duration_seconds": 0},
+        {"key": "cleanup", "title": "报告生成与入库", "status": teardown_status, "logs": [], "duration_seconds": 0},
     ]
     return {
         "run_id": run.run_id,
