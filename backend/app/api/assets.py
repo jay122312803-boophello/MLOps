@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi import UploadFile, File
 from sqlmodel import Session, select
 from typing import List
@@ -8,10 +10,10 @@ import os
 import uuid
 from app.db.database import get_session
 from app.db.models import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot, ParseRun, TestDocument
+from app.file_storage import storage
 from app.schemas import TestSuiteCreate, TestSuiteUpdate, GoldenQACreate, GoldenQAUpdate
 
 router = APIRouter()
-STORAGE_ROOT = Path(__file__).resolve().parents[2] / "storage" / "test_docs"
 
 @router.get("/assets/bootstrap")
 def get_assets_bootstrap(session: Session = Depends(get_session)):
@@ -94,19 +96,10 @@ def delete_suite(suite_id: str, session: Session = Depends(get_session)):
     docs = session.exec(select(TestDocument).where(TestDocument.suite_id == suite_id)).all()
     for doc in docs:
         if doc.stored_path:
-            try:
-                os.remove(doc.stored_path)
-            except FileNotFoundError:
-                pass
+            storage.delete_locator(doc.stored_path)
     session.exec(sa_delete(TestDocument).where(TestDocument.suite_id == suite_id))
     session.delete(suite)
     session.commit()
-    suite_dir = STORAGE_ROOT / suite_id
-    if suite_dir.exists():
-        try:
-            suite_dir.rmdir()
-        except OSError:
-            pass
     return {"ok": True}
 
 @router.post("/golden_qa/", response_model=GoldenQA)
@@ -170,6 +163,7 @@ def get_suite_docs(suite_id: str, session: Session = Depends(get_session)):
 @router.post("/suites/{suite_id}/docs")
 async def upload_suite_doc(
     suite_id: str,
+    overwrite: bool = Query(False),
     file: UploadFile = File(...),
     session: Session = Depends(get_session)
 ):
@@ -177,25 +171,54 @@ async def upload_suite_doc(
     if not suite:
         raise HTTPException(status_code=404, detail="suite not found")
     safe_name = Path(file.filename or f"file_{uuid.uuid4().hex}").name
-    suite_dir = STORAGE_ROOT / suite_id
-    suite_dir.mkdir(parents=True, exist_ok=True)
-    stored_name = f"{uuid.uuid4().hex}_{safe_name}"
-    stored_path = suite_dir / stored_name
-    content = await file.read()
-    if not content:
+    existing_doc = session.exec(
+        select(TestDocument)
+        .where(TestDocument.suite_id == suite_id, TestDocument.filename == safe_name)
+        .order_by(TestDocument.uploaded_at.desc())
+    ).first()
+    if existing_doc and not overwrite:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "DUPLICATE_FILENAME",
+                "message": f"测试集中已存在同名文件：{safe_name}",
+                "filename": safe_name,
+                "doc_id": existing_doc.id,
+            },
+        )
+    target_doc_id = existing_doc.id if existing_doc else uuid.uuid4().hex
+    object_key = storage.build_suite_doc_key(suite_id, target_doc_id, safe_name)
+    try:
+        file_size = storage.upload_upload_file(file, object_key)
+    except ValueError:
         raise HTTPException(status_code=400, detail="empty file")
-    with stored_path.open("wb") as f:
-        f.write(content)
-    doc = TestDocument(
-        suite_id=suite_id,
-        filename=safe_name,
-        stored_path=str(stored_path),
-        file_size=len(content),
-        mime_type=file.content_type,
-    )
-    session.add(doc)
-    session.commit()
-    session.refresh(doc)
+    stored_locator = storage.to_locator(object_key)
+    if existing_doc:
+        old_locator = existing_doc.stored_path
+        existing_doc.stored_path = stored_locator
+        existing_doc.file_size = file_size
+        existing_doc.mime_type = file.content_type
+        existing_doc.uploaded_at = datetime.utcnow()
+        session.add(existing_doc)
+        session.commit()
+        session.refresh(existing_doc)
+        if old_locator and old_locator != stored_locator:
+            storage.delete_locator(old_locator)
+        doc = existing_doc
+        overwritten = True
+    else:
+        doc = TestDocument(
+            id=target_doc_id,
+            suite_id=suite_id,
+            filename=safe_name,
+            stored_path=stored_locator,
+            file_size=file_size,
+            mime_type=file.content_type,
+        )
+        session.add(doc)
+        session.commit()
+        session.refresh(doc)
+        overwritten = False
     return {
         "id": doc.id,
         "filename": doc.filename,
@@ -203,6 +226,7 @@ async def upload_suite_doc(
         "uploaded_at": doc.uploaded_at.isoformat(),
         "mime_type": doc.mime_type,
         "file_size": doc.file_size,
+        "overwritten": overwritten,
     }
 
 
@@ -212,10 +236,7 @@ def delete_suite_doc(suite_id: str, doc_id: str, session: Session = Depends(get_
     if not doc or doc.suite_id != suite_id:
         raise HTTPException(status_code=404, detail="doc not found")
     if doc.stored_path:
-        try:
-            os.remove(doc.stored_path)
-        except FileNotFoundError:
-            pass
+        storage.delete_locator(doc.stored_path)
     session.delete(doc)
     session.commit()
     return {"ok": True}

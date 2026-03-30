@@ -154,10 +154,10 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     })
 
   const uploadSuiteDoc = useMutation({
-    mutationFn: async (payload: { suite_id: string; file: File }) => {
+    mutationFn: async (payload: { suite_id: string; file: File; overwrite?: boolean }) => {
       const formData = new FormData()
       formData.append('file', payload.file)
-      return (await api.post<any>(`/suites/${payload.suite_id}/docs`, formData)).data
+      return (await api.post<any>(`/suites/${payload.suite_id}/docs?overwrite=${payload.overwrite ? 'true' : 'false'}`, formData)).data
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['docs', variables.suite_id] })

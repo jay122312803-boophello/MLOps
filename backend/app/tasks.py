@@ -7,6 +7,7 @@ from .celery_app import celery_app
 from sqlmodel import Session, select
 from .db.database import engine
 from .db.models import EvalRun, TraceSnapshot, GoldenQA, TargetConfig, ParseRun, TestDocument
+from .file_storage import storage
 from .internal_v1_adapter import InternalV1Adapter, InternalV1AdapterError, InternalV1Config
 from .target_capabilities import resolve_target_capability
 
@@ -238,7 +239,8 @@ def run_parse_pipeline(self, parse_run_id: str):
                     if not doc.stored_path:
                         continue
                     try:
-                        step3 = adapter.execute_diagnostic_step("step3_upload_file", context, {"probe_file_path": doc.stored_path, "upload_filename": doc.filename})
+                        with storage.open_local_path(doc.stored_path) as local_path:
+                            step3 = adapter.execute_diagnostic_step("step3_upload_file", context, {"probe_file_path": str(local_path), "upload_filename": doc.filename})
                     except Exception as exc:
                         trace = exc.trace if isinstance(exc, InternalV1AdapterError) and hasattr(exc, "trace") else None
                         _mark_parse_step_failed(run, "step3_upload_file", str(exc), trace)
@@ -433,7 +435,8 @@ def run_parse_pipeline(self, parse_run_id: str):
                 for doc in docs:
                     if not doc.stored_path:
                         continue
-                    upload_resp = _upload_file(upload_file_api["url"], Path(doc.stored_path), token=token)
+                    with storage.open_local_path(doc.stored_path) as local_path:
+                        upload_resp = _upload_file(upload_file_api["url"], Path(local_path), token=token)
                     upload_results.append({"file": doc.filename, "response": upload_resp})
                 _set_parse_step(run, "upload_file", "done", note=f"已上传 {len(docs)} 个文件")
                 _set_parse_step_result(run, "upload_file", {"uploads": upload_results})

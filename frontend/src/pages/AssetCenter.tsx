@@ -19,7 +19,7 @@ type AssetCenterProps = {
   createGoldenQa: UseMutationResult<GoldenQA, Error, { suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
   updateGoldenQa: UseMutationResult<GoldenQA, Error, { qa_id: string; suite_id: string; query: string; expected_answer: string; reference_context?: string }, unknown>
   deleteGoldenQa: UseMutationResult<{ ok: boolean }, Error, { qa_id: string; suite_id: string }, unknown>
-  uploadSuiteDoc: UseMutationResult<any, Error, { suite_id: string; file: File }, unknown>
+  uploadSuiteDoc: UseMutationResult<any, Error, { suite_id: string; file: File; overwrite?: boolean }, unknown>
   deleteSuiteDoc: UseMutationResult<{ ok: boolean }, Error, { suite_id: string; doc_id: string }, unknown>
   uploadDiagnosticProbeFile: UseMutationResult<{ token: string; filename: string; size: number }, Error, { file: File }, unknown>
   executeDiagnosticStep: UseMutationResult<any, Error, { target_id: string; step_key: string; context: Record<string, unknown>; overrides: Record<string, unknown> }, unknown>
@@ -74,6 +74,8 @@ export function AssetCenter({
     title: string
     description: string
     details?: Array<{ label: string; value: string }>
+    confirmText?: string
+    danger?: boolean
     onConfirm: () => void
   } | null>(null)
   const [isImporting, setIsImporting] = useState(false)
@@ -135,17 +137,39 @@ export function AssetCenter({
     if (!file || !currentSuiteId) return
     setIsImporting(true)
     if (suiteActiveTab === 'docs') {
-      uploadSuiteDoc.mutate(
-        { suite_id: currentSuiteId, file },
-        {
-          onSuccess: () => showToast('success', '测试文档上传成功'),
-          onError: (error) => showToast('error', error.message),
-          onSettled: () => {
-            setIsImporting(false)
-            if (uploadInputRef.current) uploadInputRef.current.value = ''
+      const submitUpload = (overwrite = false) =>
+        uploadSuiteDoc.mutate(
+          { suite_id: currentSuiteId, file, overwrite },
+          {
+            onSuccess: (result) => showToast('success', result?.overwritten ? '测试文档已覆盖上传' : '测试文档上传成功'),
+            onError: (error) => {
+              const duplicateDetail = (error as any)?.response?.data?.detail
+              if ((error as any)?.response?.status === 409 && duplicateDetail?.code === 'DUPLICATE_FILENAME') {
+                setConfirmDialog({
+                  title: '发现同名文件',
+                  description: '当前测试集中已存在同名文件。确认后将覆盖原文件，取消则保持不变。',
+                  details: [
+                    { label: '文件名', value: duplicateDetail.filename || file.name },
+                    ...(duplicateDetail.doc_id ? [{ label: '已有文档 ID', value: duplicateDetail.doc_id }] : [])
+                  ],
+                  confirmText: '确认覆盖',
+                  danger: false,
+                  onConfirm: () => {
+                    setIsImporting(true)
+                    submitUpload(true)
+                  }
+                })
+                return
+              }
+              showToast('error', error.message)
+            },
+            onSettled: () => {
+              setIsImporting(false)
+              if (uploadInputRef.current) uploadInputRef.current.value = ''
+            }
           }
-        }
-      )
+        )
+      submitUpload()
       return
     }
     setTimeout(() => {
@@ -360,9 +384,9 @@ export function AssetCenter({
         title={confirmDialog?.title || ''}
         description={confirmDialog?.description || ''}
         details={confirmDialog?.details || []}
-        confirmText="确认删除"
-        danger
-        pending={deleteGoldenQa.isPending || deleteTarget.isPending || deleteSuite.isPending || deleteSuiteDoc.isPending}
+        confirmText={confirmDialog?.confirmText || '确认删除'}
+        danger={confirmDialog?.danger ?? true}
+        pending={deleteGoldenQa.isPending || deleteTarget.isPending || deleteSuite.isPending || deleteSuiteDoc.isPending || uploadSuiteDoc.isPending}
         onCancel={() => setConfirmDialog(null)}
         onConfirm={() => {
           if (!confirmDialog) return

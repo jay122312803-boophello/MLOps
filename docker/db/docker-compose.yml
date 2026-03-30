@@ -20,3 +20,4 @@ services:
 networks:
   nexusops-net:
     name: nexusops-dev-net
+    external: true

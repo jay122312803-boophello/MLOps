@@ -1,0 +1,4 @@
+# Ignore data volumes in docker setup
+minio/volumes/
+mongodb/volumes/
+redis/volumes/

@@ -1,5 +1,4 @@
 import uuid
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -8,10 +7,10 @@ from sqlmodel import Session
 
 from app.db.database import get_session
 from app.db.models import TargetConfig
+from app.file_storage import storage
 from app.internal_v1_adapter import InternalV1Adapter, InternalV1AdapterError, InternalV1Config
 
 router = APIRouter()
-DIAG_PROBE_ROOT = Path(__file__).resolve().parents[2] / "storage" / "diagnostics" / "probes"
 
 
 class ExecuteStepBody(BaseModel):
@@ -49,16 +48,14 @@ def _create_adapter(target: TargetConfig) -> tuple[InternalV1Adapter, dict[str, 
 
 @router.post("/diagnostics/probe-file")
 async def upload_probe_file(file: UploadFile = File(...)):
-    DIAG_PROBE_ROOT.mkdir(parents=True, exist_ok=True)
-    safe_name = Path(file.filename or f"probe_{uuid.uuid4().hex}.txt").name
-    stored_name = f"{uuid.uuid4().hex}_{safe_name}"
-    stored_path = DIAG_PROBE_ROOT / stored_name
-    content = await file.read()
-    if not content:
+    safe_name = (file.filename or f"probe_{uuid.uuid4().hex}.txt").split("/")[-1].split("\\")[-1]
+    probe_id = uuid.uuid4().hex
+    object_key = storage.build_probe_key(probe_id, safe_name)
+    try:
+        size = storage.upload_upload_file(file, object_key)
+    except ValueError:
         raise HTTPException(status_code=400, detail="empty probe file")
-    with stored_path.open("wb") as f:
-        f.write(content)
-    return {"token": str(stored_path), "filename": safe_name, "size": len(content)}
+    return {"token": storage.to_locator(object_key), "filename": safe_name, "size": size}
 
 
 @router.post("/diagnostics/execute-step")
@@ -67,14 +64,21 @@ def execute_step(body: ExecuteStepBody, session: Session = Depends(get_session))
     if not target:
         raise HTTPException(status_code=404, detail="target not found")
     adapter, _ = _create_adapter(target)
+    context = dict(body.context or {})
     try:
-        result = adapter.execute_diagnostic_step(body.step_key, body.context or {}, body.overrides or {})
+        probe_locator = context.get("probe_file_path")
+        if isinstance(probe_locator, str) and probe_locator:
+            with storage.open_local_path(probe_locator) as local_path:
+                context["probe_file_path"] = str(local_path)
+                result = adapter.execute_diagnostic_step(body.step_key, context, body.overrides or {})
+        else:
+            result = adapter.execute_diagnostic_step(body.step_key, context, body.overrides or {})
     except InternalV1AdapterError as exc:
         return {
             "ok": False,
             "step_key": body.step_key,
             "error_message": str(exc),
-            "context": body.context or {},
+            "context": context,
             "trace": exc.trace if hasattr(exc, "trace") else None,
         }
     return {"ok": True, **result}

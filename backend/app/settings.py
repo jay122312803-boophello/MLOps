@@ -15,6 +15,11 @@ class Settings:
     redis_backend_db: int = int(os.getenv("MLOPS_REDIS_BACKEND_DB", "13"))
     poll_interval_seconds: int = int(os.getenv("MLOPS_POLL_INTERVAL_SECONDS", "2"))
     poll_timeout_seconds: int = int(os.getenv("MLOPS_POLL_TIMEOUT_SECONDS", "300"))
+    minio_endpoint: str = os.getenv("MLOPS_MINIO_ENDPOINT", "127.0.0.1:23016")
+    minio_access_key: str = os.getenv("MLOPS_MINIO_ACCESS_KEY", "minioadmin")
+    minio_secret_key: str = os.getenv("MLOPS_MINIO_SECRET_KEY", "minioadmin")
+    minio_secure: bool = os.getenv("MLOPS_MINIO_SECURE", "false").lower() == "true"
+    minio_bucket: str = os.getenv("MLOPS_MINIO_BUCKET", "mlops-eval")
 
     @property
     def database_url(self) -> str:

@@ -1,0 +1,27 @@
+services:
+  nexusops-minio:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/minio/minio:RELEASE.2025-09-07T16-13-09Z-cpuv1-linuxarm64
+    restart: always
+    networks:
+      - nexusops-net
+    container_name: nexusops-minio-sse
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "23016:9000"
+      - "9001:9001"
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/data:/minio_data
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/root/minio:/root/.minio
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      interval: 30s
+      timeout: 20s
+      retries: 1
+
+networks:
+  nexusops-net:
+    name: nexusops-dev-net
+    external: true

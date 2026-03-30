@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .db.database import create_db_and_tables, ensure_database_exists
+from .file_storage import storage
 from .api import router as api_router
 
 app = FastAPI(title="MLOps RAG Eval Platform API")
@@ -17,6 +18,7 @@ app.add_middleware(
 def on_startup():
     ensure_database_exists()
     create_db_and_tables()
+    storage.ensure_ready()
 
 app.include_router(api_router, prefix="/api")
 

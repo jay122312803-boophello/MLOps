@@ -1,0 +1,22 @@
+services:
+  nexusops-mongodb:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/arm64v8/mongo:5.0.18-linuxarm64
+    container_name: nexusops-mongodb
+    restart: always
+    privileged: true
+    expose:
+      - 27017
+    networks:
+      - nexusops-net
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: metalm2024
+    ports:
+      - "27017:27017"
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/data:/data/db
+
+networks:
+  nexusops-net:
+    name: nexusops-dev-net
+    external: true

@@ -12,6 +12,7 @@ import json
 
 from app.db.database import get_session
 from app.db.models import TestSuite, TargetConfig, EvalRun, TraceSnapshot, GoldenQA, ParseRun, TestDocument
+from app.file_storage import storage
 from app.schemas import EvalRunCreate, ParseRunCreate
 from app.tasks import run_evaluation, run_parse_pipeline
 from app.target_capabilities import resolve_target_capability
@@ -723,7 +724,8 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                         for doc in docs:
                             if not doc.stored_path:
                                 continue
-                            one = adapter.execute_diagnostic_step("step3_upload_file", merged_context, {**overrides, "probe_file_path": doc.stored_path, "upload_filename": doc.filename})
+                            with storage.open_local_path(doc.stored_path) as local_path:
+                                one = adapter.execute_diagnostic_step("step3_upload_file", merged_context, {**overrides, "probe_file_path": str(local_path), "upload_filename": doc.filename})
                             merged_context = one.get("context", merged_context)
                             result_obj = one.get("result") if isinstance(one.get("result"), dict) else {}
                             trace_body = ((((one.get("trace") or {}).get("response") or {}).get("body")) or {})
@@ -875,7 +877,8 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 for doc in docs:
                     if not doc.stored_path:
                         continue
-                    one = adapter.execute_diagnostic_step(step_key, merged_context, {**overrides, "probe_file_path": doc.stored_path, "upload_filename": doc.filename}, preview=preview, override_body=override_body)
+                    with storage.open_local_path(doc.stored_path) as local_path:
+                        one = adapter.execute_diagnostic_step(step_key, merged_context, {**overrides, "probe_file_path": str(local_path), "upload_filename": doc.filename}, preview=preview, override_body=override_body)
                     merged_context = one.get("context", merged_context)
                     result_obj = one.get("result") if isinstance(one.get("result"), dict) else {}
                     trace_body = ((((one.get("trace") or {}).get("response") or {}).get("body")) or {})
@@ -1084,7 +1087,8 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 for doc in docs:
                     if not doc.stored_path:
                         continue
-                    upload_items.append(_upload_file(upload_file_api["url"], Path(doc.stored_path), token=token))
+                    with storage.open_local_path(doc.stored_path) as local_path:
+                        upload_items.append(_upload_file(upload_file_api["url"], Path(local_path), token=token))
                 payload = {"uploads": upload_items}
                 trace_payload = {"request": {"method": "POST", "url": upload_file_api["url"], "body": {"files": [d.filename for d in docs]}}, "response": {"status_code": 200, "body": payload}}
             elif step_key == "trigger_vectorize":
