@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from app.db.database import get_session
-from app.db.models import TargetConfig
-from app.file_storage import storage
-from app.internal_v1_adapter import InternalV1Adapter, InternalV1AdapterError, InternalV1Config
+from app.core.database import get_session
+from app.models.domain import TargetConfig
+from app.utils.file_storage import storage
+from app.utils.internal_v1_adapter import InternalV1Adapter, InternalV1AdapterError, InternalV1Config
 
 router = APIRouter()
 

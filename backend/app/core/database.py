@@ -1,7 +1,7 @@
 from sqlmodel import SQLModel, Session, create_engine
 import psycopg2
 from psycopg2 import sql
-from app.settings import settings
+from app.core.settings import settings
 
 engine = create_engine(settings.database_url, pool_pre_ping=True)
 

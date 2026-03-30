@@ -11,7 +11,7 @@ from fastapi import UploadFile
 
 from minio import Minio
 
-from app.settings import settings
+from app.core.settings import settings
 
 
 class FileStorageService:

@@ -8,10 +8,10 @@ from sqlalchemy import delete as sa_delete
 from pathlib import Path
 import os
 import uuid
-from app.db.database import get_session
-from app.db.models import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot, ParseRun, TestDocument
-from app.file_storage import storage
-from app.schemas import TestSuiteCreate, TestSuiteUpdate, GoldenQACreate, GoldenQAUpdate
+from app.core.database import get_session
+from app.models.domain import TestSuite, GoldenQA, TargetConfig, EvalRun, TraceSnapshot, ParseRun, TestDocument
+from app.utils.file_storage import storage
+from app.schemas.domain import TestSuiteCreate, TestSuiteUpdate, GoldenQACreate, GoldenQAUpdate
 
 router = APIRouter()
 

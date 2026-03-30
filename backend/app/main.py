@@ -1,8 +1,8 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .db.database import create_db_and_tables, ensure_database_exists
-from .db.mongo import MongoDBClient
-from .file_storage import storage
+from .core.database import create_db_and_tables, ensure_database_exists
+from .core.mongo import MongoDBClient
+from .utils.file_storage import storage
 from .api import router as api_router
 
 app = FastAPI(title="MLOps RAG Eval Platform API")

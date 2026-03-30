@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
-from app.db.models import TargetConfig
+from app.models.domain import TargetConfig
 
 
 LEGACY_ROUTE_KEY_MAP: dict[tuple[str, str], str] = {

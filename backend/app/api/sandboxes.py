@@ -1,9 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 from typing import List, Dict, Any
-from app.db.database import get_session
-from app.db.models import TargetConfig, Sandbox, TestSuite
-from app.target_capabilities import resolve_target_capability
+from app.core.database import get_session
+from app.models.domain import TargetConfig, Sandbox, TestSuite
+from app.utils.target_capabilities import resolve_target_capability
 
 router = APIRouter()
 
@@ -49,7 +49,7 @@ def sync_sandbox(sandbox_id: str, session: Session = Depends(get_session)):
         management_url = internal_cfg.get("management_url") or schema.get("management_url")
         inference_url = internal_cfg.get("inference_url") or schema.get("inference_url")
         if management_url and inference_url:
-            from app.internal_v1_adapter import InternalV1Adapter, InternalV1Config
+            from app.utils.internal_v1_adapter import InternalV1Adapter, InternalV1Config
             adapter = InternalV1Adapter(
                 InternalV1Config(
                     management_url=str(management_url),

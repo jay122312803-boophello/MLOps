@@ -1,6 +1,6 @@
 from pymongo import MongoClient, ASCENDING
 from pymongo.database import Database
-from app.settings import settings
+from app.core.settings import settings
 
 class MongoDBClient:
     _client: MongoClient | None = None

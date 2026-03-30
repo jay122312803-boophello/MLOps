@@ -6,9 +6,9 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
-from app.db.database import get_session
-from app.db.models import TargetConfig, EvalRun, TraceSnapshot, ParseRun
-from app.schemas import TargetConfigCreate, TargetConfigUpdate
+from app.core.database import get_session
+from app.models.domain import TargetConfig, EvalRun, TraceSnapshot, ParseRun
+from app.schemas.domain import TargetConfigCreate, TargetConfigUpdate
 
 router = APIRouter()
 
