@@ -26,7 +26,6 @@ def execute_internal_v1_flow(
     if not management_url or not inference_url:
         raise InternalV1AdapterError("目标环境缺少内部适配器地址配置")
 
-    local_files = internal_cfg.get("upload_files") if isinstance(internal_cfg.get("upload_files"), list) else []
     adapter = InternalV1Adapter(
         InternalV1Config(
             management_url=str(management_url),
@@ -40,21 +39,50 @@ def execute_internal_v1_flow(
             templates=internal_cfg.get("templates") if isinstance(internal_cfg.get("templates"), dict) else None,
         )
     )
-    setup = adapter.setup_environment(
-        space_name=f"mlops-test-{run.id[:6]}",
-        description=f"run-{run.run_id}",
-        local_files=[str(file_item) for file_item in local_files],
-        file_field=str(internal_cfg.get("upload_file_field", "file")),
-    )
-    space_id = str(setup.get("space_id", ""))
-    kn_ids = [str(item) for item in (setup.get("kn_ids") or [])]
+
+    space_id = run.target_system_version
+    is_new_sandbox = space_id.startswith("kb_") if space_id else True
+
+    kn_ids = []
     simple_chunks: list[str] = []
-    for kn_id in kn_ids[:3]:
-        chunk_nodes = adapter.fetch_chunks(kn_id)
-        for node in chunk_nodes[:3]:
-            for paragraph in node.get("paragraphs", []):
-                if isinstance(paragraph, str) and paragraph.strip():
-                    simple_chunks.append(paragraph.strip())
+
+    if is_new_sandbox:
+        local_files = internal_cfg.get("upload_files") if isinstance(internal_cfg.get("upload_files"), list) else []
+        setup = adapter.setup_environment(
+            space_name=f"mlops-test-{run.id[:6]}",
+            description=f"run-{run.run_id}",
+            local_files=[str(file_item) for file_item in local_files],
+            file_field=str(internal_cfg.get("upload_file_field", "file")),
+        )
+        space_id = str(setup.get("space_id", ""))
+        kn_ids = [str(item) for item in (setup.get("kn_ids") or [])]
+        
+        for kn_id in kn_ids[:3]:
+            chunk_nodes = adapter.fetch_chunks(kn_id)
+            for node in chunk_nodes[:3]:
+                for paragraph in node.get("paragraphs", []):
+                    if isinstance(paragraph, str) and paragraph.strip():
+                        simple_chunks.append(paragraph.strip())
+    else:
+        # Pre-flight Check: Verify spaceId still exists
+        try:
+            adapter.execute_diagnostic_step("step6_poll_file_list", {"target_space_id": space_id, "space_id": space_id})
+        except Exception as exc:
+            raise InternalV1AdapterError(f"沙箱在远端已丢失或不可访问: spaceId={space_id}, {exc}")
+
+        # Fetch some chunks for display from MongoDB instead of remote to save time
+        try:
+            from app.db.mongo import MongoDBClient
+            db = MongoDBClient.get_db()
+            snapshot = db.chunk_snapshots.find_one({"space_id": space_id})
+            if snapshot and "raw_data" in snapshot:
+                for node in snapshot["raw_data"][:3]:
+                    for paragraph in node.get("paragraphs", []):
+                        if isinstance(paragraph, str) and paragraph.strip():
+                            simple_chunks.append(paragraph.strip())
+        except Exception:
+            pass
+
     for qa in qas:
         qa_result = adapter.execute_qa(query=qa.query, space_id=space_id)
         retrieved_chunks = simple_chunks[:5]
@@ -404,13 +432,32 @@ def run_parse_pipeline(self, parse_run_id: str):
                         _mark_parse_step_failed(run, "step8_fetch_chunks", str(exc), trace)
                         session.add(run); session.commit()
                         raise
+                    
+                    file_name = file_name_map.get(str(kn_id))
                     chunk_count += len(nodes)
+                    
+                    # Store raw JSON to MongoDB
+                    try:
+                        from app.db.mongo import MongoDBClient
+                        from datetime import datetime
+                        db = MongoDBClient.get_db()
+                        db.chunk_snapshots.insert_one({
+                            "run_id": run.id,
+                            "space_id": context.get("target_space_id") or context.get("space_id"),
+                            "kn_id": str(kn_id),
+                            "file_name": file_name,
+                            "raw_data": nodes,
+                            "created_at": datetime.utcnow()
+                        })
+                    except Exception as mongo_exc:
+                        print(f"Failed to save chunk snapshot to MongoDB: {mongo_exc}")
+
                     file_chunks.append(
                         {
                             "kn_id": str(kn_id),
-                            "file_name": file_name_map.get(str(kn_id)),
+                            "file_name": file_name,
                             "chunk_count": len(nodes),
-                            "chunks": nodes,
+                            "chunks": [], # Don't store huge JSON array in PostgreSQL anymore
                         }
                     )
                 run.chunk_count = chunk_count
@@ -455,6 +502,20 @@ def run_parse_pipeline(self, parse_run_id: str):
                     session.add(run); session.commit()
 
             run.status = "COMPLETED"
+            
+            # Generate Sandbox Record if we got a space_id
+            if adapter_type == "internal_v1" and (context.get("target_space_id") or context.get("space_id")):
+                from app.db.models import Sandbox
+                sandbox = Sandbox(
+                    space_id=str(context.get("target_space_id") or context.get("space_id")),
+                    target_id=run.target_id,
+                    suite_id=run.suite_id,
+                    status="ACTIVE",
+                    doc_count=run.doc_count,
+                    chunk_count=run.chunk_count
+                )
+                session.add(sandbox)
+                
         except Exception as exc:
             run.status = "FAILED"
             from sqlalchemy.orm.attributes import flag_modified

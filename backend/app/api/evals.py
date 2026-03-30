@@ -953,8 +953,26 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 chunk_urls = []
                 for kn_id in kn_ids:
                     nodes = adapter.fetch_chunks(str(kn_id), preview=preview)
+                    file_name = file_name_map.get(str(kn_id))
                     chunk_count += len(nodes)
-                    file_chunks.append({"kn_id": str(kn_id), "file_name": file_name_map.get(str(kn_id)), "chunk_count": len(nodes), "chunks": nodes})
+                    
+                    if not preview:
+                        try:
+                            from app.db.mongo import MongoDBClient
+                            from datetime import datetime
+                            db = MongoDBClient.get_db()
+                            db.chunk_snapshots.insert_one({
+                                "run_id": run.id,
+                                "space_id": merged_context.get("target_space_id") or merged_context.get("space_id"),
+                                "kn_id": str(kn_id),
+                                "file_name": file_name,
+                                "raw_data": nodes,
+                                "created_at": datetime.utcnow()
+                            })
+                        except Exception as mongo_exc:
+                            print(f"Failed to save chunk snapshot to MongoDB: {mongo_exc}")
+
+                    file_chunks.append({"kn_id": str(kn_id), "file_name": file_name, "chunk_count": len(nodes), "chunks": nodes if preview else []})
                     if inference_url:
                         chunk_urls.append(f"{str(inference_url).rstrip('/')}/v1/kn_json/{kn_id}/content")
                 if preview:
@@ -1070,13 +1088,31 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     }
             if preview:
                 return {"ok": True, "step_key": step_key, "context": merged_context, "trace": trace_payload, "result": result_payload}
-            _save_parse_runtime(run, {"context": merged_context, "space_id": merged_context.get("space_id") or merged_context.get("target_space_id"), "kn_ids": merged_context.get("kn_ids") if isinstance(merged_context.get("kn_ids"), list) else []})
-            _save_parse_step_result(run, step_key, {"trace": trace_payload, "result": result_payload})
-            _update_parse_step(run, step_key, "done")
-            _refresh_parse_run_status(run)
-            session.add(run)
-            session.commit()
-            return {"ok": True, "step_key": step_key, "context": merged_context, "trace": trace_payload, "result": result_payload}
+                _save_parse_runtime(run, {"context": merged_context, "space_id": merged_context.get("space_id") or merged_context.get("target_space_id"), "kn_ids": merged_context.get("kn_ids") if isinstance(merged_context.get("kn_ids"), list) else []})
+                _save_parse_step_result(run, step_key, {"trace": trace_payload, "result": result_payload})
+                _update_parse_step(run, step_key, "done")
+                
+                # Check if this is the last step and run is completed
+                _refresh_parse_run_status(run)
+                is_completed = (run.status == "COMPLETED")
+                if is_completed and step_key == "step8_fetch_chunks" and (merged_context.get("target_space_id") or merged_context.get("space_id")):
+                    from app.db.models import Sandbox
+                    # Check if sandbox already exists to avoid duplicates on retry
+                    existing_sandbox = session.exec(select(Sandbox).where(Sandbox.space_id == str(merged_context.get("target_space_id") or merged_context.get("space_id")))).first()
+                    if not existing_sandbox:
+                        sandbox = Sandbox(
+                            space_id=str(merged_context.get("target_space_id") or merged_context.get("space_id")),
+                            target_id=run.target_id,
+                            suite_id=run.suite_id,
+                            status="ACTIVE",
+                            doc_count=run.doc_count,
+                            chunk_count=run.chunk_count
+                        )
+                        session.add(sandbox)
+                        
+                session.add(run)
+                session.commit()
+                return {"ok": True, "step_key": step_key, "context": merged_context, "trace": trace_payload, "result": result_payload}
         else:
             upload_file_api = resolve_target_capability(target, "ingestion", "upload_file", required=True)
             trigger_vectorize_api = resolve_target_capability(target, "ingestion", "trigger_vectorize", required=False)

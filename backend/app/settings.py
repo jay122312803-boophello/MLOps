@@ -21,6 +21,12 @@ class Settings:
     minio_secure: bool = os.getenv("MLOPS_MINIO_SECURE", "false").lower() == "true"
     minio_bucket: str = os.getenv("MLOPS_MINIO_BUCKET", "mlops-eval")
 
+    mongo_host: str = os.getenv("MLOPS_MONGO_HOST", "127.0.0.1")
+    mongo_port: int = int(os.getenv("MLOPS_MONGO_PORT", "27017"))
+    mongo_user: str = os.getenv("MLOPS_MONGO_USER", "root")
+    mongo_password: str = os.getenv("MLOPS_MONGO_PASSWORD", "metalm2024")
+    mongo_database: str = os.getenv("MLOPS_MONGO_DATABASE", "mlops_eval_db")
+
     @property
     def database_url(self) -> str:
         return (
@@ -42,5 +48,11 @@ class Settings:
             f"{self.redis_port}/{self.redis_backend_db}"
         )
 
+    @property
+    def mongo_url(self) -> str:
+        return (
+            f"mongodb://{self.mongo_user}:{self.mongo_password}"
+            f"@{self.mongo_host}:{self.mongo_port}/?authSource=admin"
+        )
 
 settings = Settings()

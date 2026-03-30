@@ -18,6 +18,7 @@ type SchedulingCenterProps = {
   parseRuns: any[]
   runEval: UseMutationResult<{ run_id: string; task_id: string }, Error, { suite_id: string; target_id: string; target_system_version?: string }, unknown>
   deleteRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
+  syncSandbox: UseMutationResult<{ ok: boolean; status: string }, Error, { sandbox_id: string }, unknown>
   deleteSandbox: UseMutationResult<{ ok: boolean }, Error, { sandbox_id: string }, unknown>
   createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string; background?: boolean }, unknown>
   deleteParseRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
@@ -37,6 +38,7 @@ export function SchedulingCenter({
   parseRuns,
   runEval,
   deleteRun,
+  syncSandbox,
   deleteSandbox,
   createParseRun,
   deleteParseRun,
@@ -152,7 +154,7 @@ export function SchedulingCenter({
 
   const filteredSandboxes = useMemo(() => {
     return (sandboxes || []).filter(sb => {
-      const matchText = sandboxSearchText ? (sb.id.includes(sandboxSearchText) || (targetNameMap[sb.target_id] || '').includes(sandboxSearchText)) : true
+      const matchText = sandboxSearchText ? ((sb.id || '').includes(sandboxSearchText) || (sb.space_id || '').includes(sandboxSearchText) || (targetNameMap[sb.target_id] || '').includes(sandboxSearchText)) : true
       const matchStatus = sandboxStatusFilter === 'all' ? true : sb.status === sandboxStatusFilter
       return matchText && matchStatus
     })
@@ -180,7 +182,9 @@ export function SchedulingCenter({
           sandboxStatusFilter={sandboxStatusFilter}
           setSandboxSearchText={setSandboxSearchText}
           setSandboxStatusFilter={setSandboxStatusFilter}
+          syncSandboxPending={syncSandbox.isPending}
           deleteSandboxPending={deleteSandbox.isPending}
+          onSyncSandbox={(sandboxId) => syncSandbox.mutate({ sandbox_id: sandboxId })}
           onOpenSandboxDetail={(sandboxId) => {
             setActiveSandboxId(sandboxId)
             setShowSandboxDrawer(true)

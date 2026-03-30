@@ -199,6 +199,11 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     queryFn: async () => (await api.get<any[]>('/sandboxes')).data
   })
 
+  const syncSandbox = useMutation({
+    mutationFn: async (payload: { sandbox_id: string }) => (await api.post<{ ok: boolean; status: string }>(`/sandboxes/${payload.sandbox_id}/sync`)).data,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sandboxes'] })
+  })
+
   const deleteSandbox = useMutation({
     mutationFn: async (payload: { sandbox_id: string }) => (await api.delete<{ ok: boolean }>(`/sandboxes/${payload.sandbox_id}`)).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sandboxes'] })
@@ -247,6 +252,7 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     updateTarget,
     deleteTarget,
     pingTarget,
+    syncSandbox,
     deleteSandbox,
     createParseRun,
     deleteParseRun,

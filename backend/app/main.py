@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from .db.database import create_db_and_tables, ensure_database_exists
+from .db.mongo import MongoDBClient
 from .file_storage import storage
 from .api import router as api_router
 
@@ -19,6 +20,13 @@ def on_startup():
     ensure_database_exists()
     create_db_and_tables()
     storage.ensure_ready()
+    # 提前初始化一下 MongoDB 连接与索引
+    MongoDBClient.get_client()
+    MongoDBClient.init_indexes()
+
+@app.on_event("shutdown")
+def on_shutdown():
+    MongoDBClient.close()
 
 app.include_router(api_router, prefix="/api")
 

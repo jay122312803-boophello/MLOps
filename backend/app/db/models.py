@@ -56,6 +56,19 @@ class EvalRun(SQLModel, table=True):
     ended_at: Optional[datetime] = None
 
 
+class Sandbox(SQLModel, table=True):
+    __tablename__ = "sandbox"
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    space_id: str
+    target_id: str = Field(foreign_key="target_config.id")
+    suite_id: str = Field(foreign_key="test_suite.id")
+    status: str = Field(default="CREATING")  # CREATING, ACTIVE, DESTROYED, REMOTE_LOST
+    doc_count: int = Field(default=0)
+    chunk_count: int = Field(default=0)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class ParseRun(SQLModel, table=True):
     __tablename__ = "parse_run"
     id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)

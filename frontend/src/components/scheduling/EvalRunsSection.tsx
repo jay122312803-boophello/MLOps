@@ -95,7 +95,9 @@ export function EvalRunsSection({
             onChange={setDraftVersion}
             options={[
               { label: '➕ 新建沙箱 (临时)', value: 'new' },
-              ...sandboxes.filter((sb) => sb.status === 'alive').map((sb) => ({ label: `🔗 挂载已有: ${sb.id}`, value: sb.id }))
+              ...sandboxes
+                .filter((sb) => sb.status === 'ACTIVE' && (!draftTargetId || sb.target_id === draftTargetId) && (!draftSuiteId || sb.suite_id === draftSuiteId))
+                .map((sb) => ({ label: `🔗 ${sb.target_name || sb.target_id} (spaceId: ${sb.space_id})`, value: sb.space_id }))
             ]}
             placeholder="知识库模式"
           />

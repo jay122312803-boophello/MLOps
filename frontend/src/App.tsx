@@ -31,6 +31,7 @@ function App() {
     pingTarget,
     runEval,
     deleteRun,
+    syncSandbox,
     deleteSandbox,
     createParseRun,
     deleteParseRun,
@@ -71,6 +72,7 @@ function App() {
             parseRuns={parseRunsQuery.data || []}
             runEval={runEval}
             deleteRun={deleteRun}
+            syncSandbox={syncSandbox}
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
             deleteParseRun={deleteParseRun}
@@ -90,6 +92,7 @@ function App() {
             parseRuns={parseRunsQuery.data || []}
             runEval={runEval}
             deleteRun={deleteRun}
+            syncSandbox={syncSandbox}
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
             deleteParseRun={deleteParseRun}
@@ -109,6 +112,7 @@ function App() {
             parseRuns={parseRunsQuery.data || []}
             runEval={runEval}
             deleteRun={deleteRun}
+            syncSandbox={syncSandbox}
             deleteSandbox={deleteSandbox}
             createParseRun={createParseRun}
             deleteParseRun={deleteParseRun}

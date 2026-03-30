@@ -8,10 +8,18 @@ annotated-types==0.7.0
     # via pydantic
 anyio==4.13.0
     # via starlette
+argon2-cffi==25.1.0
+    # via minio
+argon2-cffi-bindings==25.1.0
+    # via argon2-cffi
 billiard==4.2.4
     # via celery
 celery==5.6.3
     # via -r requirements.in
+certifi==2026.2.25
+    # via minio
+cffi==2.0.0
+    # via argon2-cffi-bindings
 click==8.3.1
     # via
     #   celery
@@ -25,12 +33,16 @@ click-plugins==1.1.1.2
     # via celery
 click-repl==0.3.0
     # via celery
+dnspython==2.8.0
+    # via pymongo
 fastapi==0.135.2
     # via -r requirements.in
 h11==0.16.0
     # via uvicorn
 idna==3.11
     # via anyio
+jsonpath-ng==1.8.0
+    # via -r requirements.in
 kombu==5.6.2
     # via celery
 minio==7.2.18
@@ -41,6 +53,10 @@ prompt-toolkit==3.0.52
     # via click-repl
 psycopg2-binary==2.9.11
     # via -r requirements.in
+pycparser==3.0
+    # via cffi
+pycryptodome==3.23.0
+    # via minio
 pydantic==2.12.5
     # via
     #   -r requirements.in
@@ -48,10 +64,10 @@ pydantic==2.12.5
     #   sqlmodel
 pydantic-core==2.41.5
     # via pydantic
+pymongo==4.16.0
+    # via -r requirements.in
 python-dateutil==2.9.0.post0
     # via celery
-jsonpath-ng==1.8.0
-    # via -r requirements.in
 python-multipart==0.0.20
     # via -r requirements.in
 redis==7.4.0
@@ -68,6 +84,7 @@ typing-extensions==4.15.0
     # via
     #   anyio
     #   fastapi
+    #   minio
     #   pydantic
     #   pydantic-core
     #   sqlalchemy
@@ -81,6 +98,8 @@ tzdata==2025.3
     # via kombu
 tzlocal==5.3.1
     # via celery
+urllib3==2.6.3
+    # via minio
 uvicorn==0.42.0
     # via -r requirements.in
 vine==5.1.0
