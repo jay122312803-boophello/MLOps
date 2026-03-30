@@ -48,6 +48,8 @@ pydantic-core==2.41.5
     # via pydantic
 python-dateutil==2.9.0.post0
     # via celery
+jsonpath-ng==1.8.0
+    # via -r requirements.in
 python-multipart==0.0.20
     # via -r requirements.in
 redis==7.4.0

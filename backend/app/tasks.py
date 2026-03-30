@@ -31,6 +31,7 @@ def execute_internal_v1_flow(
             poll_max_retries=int(internal_cfg.get("poll_max_retries", 60)),
             poll_interval_seconds=int(internal_cfg.get("poll_interval_seconds", 5)),
             request_timeout_seconds=int(internal_cfg.get("request_timeout_seconds", 60)),
+            templates=internal_cfg.get("templates") if isinstance(internal_cfg.get("templates"), dict) else None,
         )
     )
     setup = adapter.setup_environment(

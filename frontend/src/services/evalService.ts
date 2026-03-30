@@ -172,6 +172,28 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     }
   })
 
+  const uploadDiagnosticProbeFile = useMutation({
+    mutationFn: async (payload: { file: File }) => {
+      const formData = new FormData()
+      formData.append('file', payload.file)
+      return (await api.post<{ token: string; filename: string; size: number }>('/diagnostics/probe-file', formData)).data
+    }
+  })
+
+  const executeDiagnosticStep = useMutation({
+    mutationFn: async (payload: { target_id: string; step_key: string; context: Record<string, unknown>; overrides: Record<string, unknown> }) =>
+      (
+        await api.post<{
+          ok: boolean
+          step_key: string
+          context: Record<string, unknown>
+          trace?: { request: Record<string, unknown>; response: Record<string, unknown>; elapsed_ms?: number | null }
+          error_message?: string
+          result?: Record<string, unknown>
+        }>('/diagnostics/execute-step', payload)
+      ).data
+  })
+
   const sandboxesQuery = useQuery({
     queryKey: ['sandboxes'],
     queryFn: async () => (await api.get<any[]>('/sandboxes')).data
@@ -224,6 +246,8 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     useSuiteDocs,
     uploadSuiteDoc,
     deleteSuiteDoc,
+    uploadDiagnosticProbeFile,
+    executeDiagnosticStep,
     useRunSnapshots,
     useRunProcess,
     useRunLiveMetrics

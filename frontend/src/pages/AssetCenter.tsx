@@ -7,6 +7,7 @@ import { SuiteListSection } from '../components/asset/SuiteListSection'
 import { SuiteDetailSection } from '../components/asset/SuiteDetailSection'
 import { AssetOverlayStack } from '../components/asset/AssetOverlayStack'
 import { ConfirmDialog } from '../components/ConfirmDialog'
+import { TargetDiagnosticDrawer } from '../components/TargetDiagnosticDrawer'
 
 type AssetCenterProps = {
   suites: TestSuite[]
@@ -20,6 +21,8 @@ type AssetCenterProps = {
   deleteGoldenQa: UseMutationResult<{ ok: boolean }, Error, { qa_id: string; suite_id: string }, unknown>
   uploadSuiteDoc: UseMutationResult<any, Error, { suite_id: string; file: File }, unknown>
   deleteSuiteDoc: UseMutationResult<{ ok: boolean }, Error, { suite_id: string; doc_id: string }, unknown>
+  uploadDiagnosticProbeFile: UseMutationResult<{ token: string; filename: string; size: number }, Error, { file: File }, unknown>
+  executeDiagnosticStep: UseMutationResult<any, Error, { target_id: string; step_key: string; context: Record<string, unknown>; overrides: Record<string, unknown> }, unknown>
   updateTarget: UseMutationResult<TargetConfig, Error, { target_id: string; name: string; api_url: string; auth_token?: string; schema_mapping: Record<string, unknown> }, unknown>
   deleteTarget: UseMutationResult<{ ok: boolean }, Error, { target_id: string }, unknown>
   pingTarget: UseMutationResult<{ ok: boolean; status_code: number }, Error, { target_id: string }, unknown>
@@ -41,6 +44,8 @@ export function AssetCenter({
   deleteGoldenQa,
   uploadSuiteDoc,
   deleteSuiteDoc,
+  uploadDiagnosticProbeFile,
+  executeDiagnosticStep,
   updateTarget,
   deleteTarget,
   pingTarget,
@@ -52,6 +57,7 @@ export function AssetCenter({
   const uploadInputRef = useRef<HTMLInputElement>(null)
   const [showSuiteDrawer, setShowSuiteDrawer] = useState(false)
   const [showTargetDrawer, setShowTargetDrawer] = useState(false)
+  const [showDiagnosticDrawer, setShowDiagnosticDrawer] = useState(false)
   const [showQaModal, setShowQaModal] = useState(false)
   const [editingSuite, setEditingSuite] = useState<TestSuite | null>(null)
   const [editingQa, setEditingQa] = useState<GoldenQA | null>(null)
@@ -316,6 +322,10 @@ export function AssetCenter({
                   }
                 })
               }}
+              onDiagnostic={(target) => {
+                setEditingTarget(target)
+                setShowDiagnosticDrawer(true)
+              }}
             />
           )}
         </div>
@@ -359,6 +369,15 @@ export function AssetCenter({
           confirmDialog.onConfirm()
           setConfirmDialog(null)
         }}
+      />
+      <TargetDiagnosticDrawer
+        open={showDiagnosticDrawer}
+        target={editingTarget}
+        uploadingProbe={uploadDiagnosticProbeFile.isPending}
+        runningStep={executeDiagnosticStep.isPending}
+        onClose={() => setShowDiagnosticDrawer(false)}
+        onUploadProbe={async (file) => uploadDiagnosticProbeFile.mutateAsync({ file })}
+        onExecuteStep={async (payload) => executeDiagnosticStep.mutateAsync(payload)}
       />
     </div>
   )

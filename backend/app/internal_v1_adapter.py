@@ -1,14 +1,22 @@
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib import parse, request
+try:
+    from jsonpath_ng.ext import parse as jsonpath_parse
+except Exception:
+    jsonpath_parse = None
 
 
 class InternalV1AdapterError(Exception):
-    pass
+    def __init__(self, message: str, trace: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.trace = trace
 
 
 @dataclass
@@ -21,22 +29,174 @@ class InternalV1Config:
     poll_max_retries: int = 60
     poll_interval_seconds: int = 5
     request_timeout_seconds: int = 60
+    templates: dict[str, Any] | None = None
 
 
 class InternalV1Adapter:
     def __init__(self, config: InternalV1Config):
         self.config = config
+        self.templates = self._merge_templates(self._default_templates(), config.templates or {})
 
     def _join_url(self, base: str, path: str) -> str:
         return f"{base.rstrip('/')}/{path.lstrip('/')}"
 
     def _build_headers(self, custom_headers: dict[str, str] | None) -> dict[str, str]:
         headers = {"Accept": "application/json"}
-        if self.config.auth_token:
+        lower_custom_keys = {k.lower() for k in (custom_headers or {}).keys()}
+        use_default_bearer = "token" not in lower_custom_keys and "authorization" not in lower_custom_keys
+        if self.config.auth_token and use_default_bearer:
             headers["Authorization"] = f"Bearer {self.config.auth_token}"
         if custom_headers:
             headers.update(custom_headers)
         return headers
+
+    def _safe_headers(self, headers: dict[str, str]) -> dict[str, str]:
+        safe = dict(headers)
+        if "Authorization" in safe:
+            safe["Authorization"] = "***"
+        if "Cookie" in safe:
+            safe["Cookie"] = "***"
+        return safe
+
+    def _default_templates(self) -> dict[str, Any]:
+        return {
+            "adapter_version": "internal_v1.0",
+            "global_headers": {"Content-Type": "application/json", "Authorization": "Bearer {{global_token}}"},
+            "endpoints": {
+                "step1_create_space": {
+                    "base": "management",
+                    "request": {
+                        "method": "POST",
+                        "path": "/web/knowledgeSpace/add",
+                        "body": {"name": "{{space_name}}", "attribute": 2, "label": "20", "description": "{{description}}", "parentId": None},
+                    },
+                    "response": {"expect_status": 200},
+                },
+                "step2_get_space_id": {
+                    "base": "management",
+                    "request": {"method": "GET", "path": "/web/knowledgeSpace/spaceList", "params": {"pageSize": 50, "pageNumber": 1}},
+                    "response": {"expect_status": 200, "extract": {"target_space_id": "$.data.pages[?(@.name=='{{space_name}}')].id"}},
+                },
+                "step3_upload_file": {
+                    "base": "management",
+                    "request": {"method": "POST", "path": "/web/knowledgeSpace/fileUpload", "formData": {"spaceId": "{{target_space_id}}", "file": "{{current_file_path}}"}},
+                    "response": {"expect_status": 200, "extract": {"uploaded_file_id": "$.data.id", "uploaded_file_name": "$.data.fileName"}},
+                },
+                "step4_check_file": {
+                    "base": "management",
+                    "request": {"method": "POST", "path": "/web/knowledgeSpaceFile/checkFile", "body": {"spaceId": "{{target_space_id}}", "uploadList": "{{upload_check_list}}"}},
+                    "response": {"expect_status": 200},
+                },
+                "step5_save_file": {
+                    "base": "management",
+                    "request": {"method": "POST", "path": "/web/knowledgeSpace/saveFile", "body": {"spaceId": "{{target_space_id}}", "uploadList": "{{upload_save_list}}"}},
+                    "response": {"expect_status": 200},
+                },
+                "step6_poll_file_list": {
+                    "base": "management",
+                    "request": {"method": "POST", "path": "/web/knowledgeSpace/getFileList", "body": {"pageSize": 10, "pageNumber": 1, "keywords": "", "spaceId": "{{target_space_id}}"}},
+                    "response": {"expect_status": 200},
+                },
+                "step7_publish_file": {
+                    "base": "management",
+                    "request": {"method": "POST", "path": "/web/knowledgeSpace/publishFile", "body": {"spaceId": "{{target_space_id}}", "event": "PUBLISHED", "ids": "{{publish_ids}}"}},
+                    "response": {"expect_status": 200},
+                },
+                "step8_fetch_chunks": {
+                    "base": "inference",
+                    "request": {"method": "GET", "path": "/v1/kn_json/{{kn_id}}/content"},
+                    "response": {"expect_status": 200},
+                },
+                "step9_execute_qa": {
+                    "base": "inference",
+                    "request": {
+                        "method": "POST",
+                        "path": "/api/v1/qa/chat_v2",
+                        "body": {
+                            "query": "{{query}}",
+                            "session_id": "mlops_{{run_id}}",
+                            "user_id": "mlops_eval",
+                            "retrieval_way": "dense",
+                            "if_rag": True,
+                            "vector_filter_cond": {"filter_ext_1": ["{{target_space_id}}"]},
+                            "vector_limit": 10,
+                            "rerank_score_threshold": 0.1,
+                        },
+                    },
+                    "response": {"expect_status": 200},
+                },
+            },
+        }
+
+    def _deep_merge(self, base: Any, override: Any) -> Any:
+        if isinstance(base, dict) and isinstance(override, dict):
+            merged = dict(base)
+            for key, value in override.items():
+                merged[key] = self._deep_merge(merged.get(key), value) if key in merged else value
+            return merged
+        return override if override is not None else base
+
+    def _merge_templates(self, defaults: dict[str, Any], custom: dict[str, Any]) -> dict[str, Any]:
+        return self._deep_merge(defaults, custom)
+
+    def _render_value(self, value: Any, context: dict[str, Any]) -> Any:
+        if isinstance(value, str):
+            full = re.fullmatch(r"\{\{([a-zA-Z0-9_]+)\}\}", value.strip())
+            if full:
+                return context.get(full.group(1))
+
+            full_single = re.fullmatch(r"\{([a-zA-Z0-9_]+)\}", value.strip())
+            if full_single:
+                return context.get(full_single.group(1))
+
+            def repl(match: re.Match[str]) -> str:
+                key = match.group(1)
+                return str(context.get(key, ""))
+
+            rendered = re.sub(r"\{\{([a-zA-Z0-9_]+)\}\}", repl, value)
+            rendered = re.sub(r"(?<!\{)\{([a-zA-Z0-9_]+)\}(?!\})", repl, rendered)
+            return rendered
+        if isinstance(value, dict):
+            return {k: self._render_value(v, context) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._render_value(v, context) for v in value]
+        return value
+
+    def _apply_extract(self, extract_rules: dict[str, str], response_body: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+        extracted: dict[str, Any] = {}
+        for key, expr in extract_rules.items():
+            rendered_expr = self._render_value(expr, context)
+            if not isinstance(rendered_expr, str):
+                continue
+            try:
+                if jsonpath_parse is not None:
+                    matches = [m.value for m in jsonpath_parse(rendered_expr).find(response_body)]
+                else:
+                    matches = self._simple_jsonpath_find(response_body, rendered_expr)
+            except Exception as exc:
+                raise InternalV1AdapterError(f"JSONPath 解析失败: {key} -> {rendered_expr}, {exc}") from exc
+            if not matches:
+                extracted[key] = None
+            elif len(matches) == 1:
+                extracted[key] = matches[0]
+            else:
+                extracted[key] = matches
+        return extracted
+
+    def _simple_jsonpath_find(self, data: Any, expr: str) -> list[Any]:
+        if expr == "$.data.id":
+            value = ((data or {}).get("data") or {}).get("id") if isinstance(data, dict) else None
+            return [value] if value is not None else []
+        if expr == "$.data.fileName":
+            value = ((data or {}).get("data") or {}).get("fileName") if isinstance(data, dict) else None
+            return [value] if value is not None else []
+        m = re.fullmatch(r"\$\.data\.pages\[\?\(@\.name==['\"](.+)['\"]\)\]\.id", expr)
+        if m and isinstance(data, dict):
+            expected_name = m.group(1)
+            pages = ((data.get("data") or {}).get("pages") or [])
+            values = [item.get("id") for item in pages if isinstance(item, dict) and item.get("name") == expected_name and item.get("id") is not None]
+            return values
+        raise InternalV1AdapterError(f"当前运行环境缺少 jsonpath-ng，且表达式不在内置支持范围: {expr}")
 
     def _request_json(
         self,
@@ -71,6 +231,212 @@ class InternalV1Adapter:
             raise InternalV1AdapterError(f"接口返回失败: {method} {url} - {data.get('msg')}")
         return data
 
+    def _request_json_with_trace(
+        self,
+        method: str,
+        base_url: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        url = self._join_url(base_url, path)
+        if params:
+            url = f"{url}?{parse.urlencode(params)}"
+        request_headers = self._build_headers(headers)
+        payload = None
+        if body is not None:
+            request_headers["Content-Type"] = "application/json"
+            payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = request.Request(url=url, method=method.upper(), data=payload, headers=request_headers)
+        start = time.perf_counter()
+        started_at = datetime.now(timezone.utc).isoformat()
+        request_trace = {
+            "method": method.upper(),
+            "url": url,
+            "headers": self._safe_headers(request_headers),
+            "params": params or {},
+            "body": body,
+            "started_at": started_at,
+        }
+        try:
+            with request.urlopen(req, timeout=self.config.request_timeout_seconds) as resp:
+                text = resp.read().decode("utf-8")
+                status_code = resp.getcode() or 200
+        except request.HTTPError as exc:
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            error_text = exc.read().decode("utf-8", errors="ignore")
+            try:
+                error_body: Any = json.loads(error_text) if error_text else {"message": str(exc)}
+            except Exception:
+                error_body = {"raw": error_text or str(exc)}
+            trace = {
+                "request": request_trace,
+                "response": {"status_code": exc.code, "body": error_body},
+                "elapsed_ms": elapsed_ms,
+            }
+            raise InternalV1AdapterError(f"请求失败: {method} {url} - HTTP {exc.code}", trace=trace) from exc
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            trace = {
+                "request": request_trace,
+                "response": {"status_code": None, "body": {"message": str(exc)}},
+                "elapsed_ms": elapsed_ms,
+            }
+            raise InternalV1AdapterError(f"请求失败: {method} {url} - {exc}", trace=trace) from exc
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+        try:
+            data = json.loads(text)
+        except Exception as exc:
+            raise InternalV1AdapterError(f"响应不是 JSON: {method} {url}") from exc
+        code = data.get("code")
+        if code is not None and code != 0:
+            trace = {
+                "request": request_trace,
+                "response": {"status_code": status_code, "body": data},
+                "elapsed_ms": elapsed_ms,
+            }
+            raise InternalV1AdapterError(f"接口返回失败: {method} {url} - {data.get('msg')}", trace=trace)
+        trace = {
+            "request": request_trace,
+            "response": {
+                "status_code": status_code,
+                "body": data,
+            },
+            "elapsed_ms": elapsed_ms,
+        }
+        return data, trace
+
+    def _request_multipart_with_trace(
+        self,
+        base_url: str,
+        path: str,
+        *,
+        fields: dict[str, Any],
+        file_field: str,
+        file_path: Path,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        if not file_path.exists():
+            raise InternalV1AdapterError(f"上传文件不存在: {file_path}")
+        body, boundary = self._build_multipart_body({k: str(v) for k, v in fields.items()}, file_path, file_field=file_field)
+        url = self._join_url(base_url, path)
+        request_headers = self._build_headers(headers)
+        request_headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        req = request.Request(url=url, method="POST", data=body, headers=request_headers)
+        start = time.perf_counter()
+        started_at = datetime.now(timezone.utc).isoformat()
+        request_trace = {
+            "method": "POST",
+            "url": url,
+            "headers": self._safe_headers(request_headers),
+            "params": {},
+            "body": {"fields": fields, file_field: file_path.name},
+            "started_at": started_at,
+        }
+        try:
+            with request.urlopen(req, timeout=max(self.config.request_timeout_seconds, 180)) as resp:
+                text = resp.read().decode("utf-8")
+                status_code = resp.getcode() or 200
+        except request.HTTPError as exc:
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            error_text = exc.read().decode("utf-8", errors="ignore")
+            try:
+                error_body: Any = json.loads(error_text) if error_text else {"message": str(exc)}
+            except Exception:
+                error_body = {"raw": error_text or str(exc)}
+            trace = {
+                "request": request_trace,
+                "response": {"status_code": exc.code, "body": error_body},
+                "elapsed_ms": elapsed_ms,
+            }
+            raise InternalV1AdapterError(f"文件上传失败: {file_path.name} - HTTP {exc.code}", trace=trace) from exc
+        except Exception as exc:
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            trace = {
+                "request": request_trace,
+                "response": {"status_code": None, "body": {"message": str(exc)}},
+                "elapsed_ms": elapsed_ms,
+            }
+            raise InternalV1AdapterError(f"文件上传失败: {file_path.name} - {exc}", trace=trace) from exc
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+        data = json.loads(text)
+        code = data.get("code")
+        if code is not None and code != 0:
+            trace = {
+                "request": request_trace,
+                "response": {"status_code": status_code, "body": data},
+                "elapsed_ms": elapsed_ms,
+            }
+            raise InternalV1AdapterError(f"接口返回失败: POST {url} - {data.get('msg')}", trace=trace)
+        trace = {
+            "request": request_trace,
+            "response": {"status_code": status_code, "body": data},
+            "elapsed_ms": elapsed_ms,
+        }
+        return data, trace
+
+    def _execute_endpoint(self, step_key: str, context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        endpoint = ((self.templates.get("endpoints") or {}).get(step_key) or {})
+        if not endpoint:
+            raise InternalV1AdapterError(f"缺少步骤模板: {step_key}")
+        request_cfg = endpoint.get("request") or {}
+        response_cfg = endpoint.get("response") or {}
+        global_headers_cfg = self._render_value(self.templates.get("global_headers") or {}, context)
+        base_name = endpoint.get("base", "management")
+        base_url = self.config.management_url if base_name == "management" else self.config.inference_url
+        method = str(request_cfg.get("method", "GET")).upper()
+        path = self._render_value(request_cfg.get("path", ""), context)
+        if not isinstance(path, str) or not path:
+            raise InternalV1AdapterError(f"{step_key} 缺少有效 path")
+        headers = self._render_value(request_cfg.get("headers") or {}, context)
+        merged_headers: dict[str, Any] = {}
+        if isinstance(global_headers_cfg, dict):
+            merged_headers.update(global_headers_cfg)
+        if isinstance(headers, dict):
+            merged_headers.update(headers)
+        params = self._render_value(request_cfg.get("params") or {}, context)
+        body = self._render_value(request_cfg.get("body") if "body" in request_cfg else None, context)
+
+        if "formData" in request_cfg:
+            form_data = self._render_value(request_cfg.get("formData") or {}, context)
+            if not isinstance(form_data, dict):
+                raise InternalV1AdapterError(f"{step_key} formData 必须为对象")
+            file_field = None
+            file_value = None
+            fields: dict[str, Any] = {}
+            for k, v in form_data.items():
+                if isinstance(v, str) and Path(v).exists() and file_field is None:
+                    file_field = k
+                    file_value = v
+                else:
+                    fields[k] = v
+            if not file_field or not file_value:
+                raise InternalV1AdapterError(f"{step_key} formData 缺少有效文件字段")
+            data, trace = self._request_multipart_with_trace(
+                base_url,
+                path,
+                fields=fields,
+                file_field=file_field,
+                file_path=Path(str(file_value)),
+                headers=merged_headers if isinstance(merged_headers, dict) else {},
+            )
+        else:
+            data, trace = self._request_json_with_trace(
+                method,
+                base_url,
+                path,
+                params=params if isinstance(params, dict) else None,
+                body=body if isinstance(body, dict) else None,
+                headers=merged_headers if isinstance(merged_headers, dict) else None,
+            )
+        expected_status = response_cfg.get("expect_status")
+        if expected_status and trace.get("response", {}).get("status_code") != expected_status:
+            raise InternalV1AdapterError(f"{step_key} HTTP 状态异常: {trace.get('response', {}).get('status_code')}, expect={expected_status}")
+        extracted = self._apply_extract(response_cfg.get("extract") or {}, data, context) if isinstance(response_cfg.get("extract"), dict) else {}
+        return data, trace, extracted
+
     def _build_multipart_body(self, fields: dict[str, str], file_path: Path, file_field: str = "file") -> tuple[bytes, str]:
         boundary = f"----MLOpsBoundary{uuid.uuid4().hex}"
         lines: list[bytes] = []
@@ -96,45 +462,29 @@ class InternalV1Adapter:
         return b"".join(lines), boundary
 
     def _upload_file(self, space_id: str, file_path: Path, file_field: str = "file") -> dict[str, Any]:
-        if not file_path.exists():
-            raise InternalV1AdapterError(f"上传文件不存在: {file_path}")
-        url = self._join_url(self.config.management_url, "/web/knowledgeSpace/fileUpload")
-        body, boundary = self._build_multipart_body({"spaceId": str(space_id)}, file_path, file_field=file_field)
-        headers = self._build_headers(self.config.management_headers)
-        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
-        req = request.Request(url=url, method="POST", data=body, headers=headers)
-        try:
-            with request.urlopen(req, timeout=max(self.config.request_timeout_seconds, 180)) as resp:
-                text = resp.read().decode("utf-8")
-        except Exception as exc:
-            raise InternalV1AdapterError(f"文件上传失败: {file_path.name} - {exc}") from exc
-        data = json.loads(text)
-        if data.get("code") != 0:
-            raise InternalV1AdapterError(f"文件上传失败: {data.get('msg')}")
+        context = {
+            "target_space_id": str(space_id),
+            "space_id": str(space_id),
+            "current_file_path": str(file_path),
+            "file_field": file_field,
+            "global_token": self.config.auth_token or "",
+        }
+        data, _, _ = self._execute_endpoint("step3_upload_file", context)
         return data.get("data") or {}
 
     def _create_space(self, name: str, description: str) -> None:
-        self._request_json(
-            "POST",
-            self.config.management_url,
-            "/web/knowledgeSpace/add",
-            body={"name": name, "attribute": 2, "label": "20", "description": description, "parentId": None},
-            headers=self.config.management_headers
-        )
+        context = {"space_name": name, "description": description, "global_token": self.config.auth_token or ""}
+        self._execute_endpoint("step1_create_space", context)
 
     def _find_space_id(self, name: str) -> str:
-        resp = self._request_json(
-            "GET",
-            self.config.management_url,
-            "/web/knowledgeSpace/spaceList",
-            params={"pageSize": 10, "pageNumber": 1},
-            headers=self.config.management_headers
-        )
-        pages = ((resp.get("data") or {}).get("pages") or [])
-        for item in pages:
-            if item.get("name") == name:
-                return str(item.get("id"))
-        raise InternalV1AdapterError(f"未找到知识库: {name}")
+        context = {"space_name": name, "global_token": self.config.auth_token or ""}
+        _, _, extracted = self._execute_endpoint("step2_get_space_id", context)
+        space_id = extracted.get("target_space_id")
+        if isinstance(space_id, list):
+            space_id = space_id[0] if space_id else None
+        if space_id is None:
+            raise InternalV1AdapterError(f"未找到知识库: {name}")
+        return str(space_id)
 
     def setup_environment(
         self,
@@ -144,41 +494,42 @@ class InternalV1Adapter:
         local_files: list[str],
         file_field: str = "file"
     ) -> dict[str, Any]:
-        self._create_space(space_name, description)
-        space_id = self._find_space_id(space_name)
+        context: dict[str, Any] = {
+            "run_id": uuid.uuid4().hex[:8],
+            "space_name": space_name,
+            "description": description,
+            "global_token": self.config.auth_token or "",
+        }
+        _, _, ext1 = self._execute_endpoint("step1_create_space", context)
+        context.update(ext1)
+        _, _, ext2 = self._execute_endpoint("step2_get_space_id", context)
+        context.update(ext2)
+        space_value = context.get("target_space_id") or context.get("space_id")
+        if isinstance(space_value, list):
+            space_value = space_value[0] if space_value else None
+        space_id = str(space_value or "")
+        if not space_id:
+            raise InternalV1AdapterError("创建后未能获取 space_id")
+        context["target_space_id"] = space_id
+        context["space_id"] = space_id
         uploaded_files: list[dict[str, Any]] = []
         if local_files:
             for file_item in local_files:
-                uploaded = self._upload_file(space_id, Path(file_item), file_field=file_field)
+                context["current_file_path"] = str(file_item)
+                context["file_field"] = file_field
+                upload_resp, _, ext3 = self._execute_endpoint("step3_upload_file", context)
+                context.update(ext3)
+                uploaded = upload_resp.get("data") or {}
                 uploaded_files.append(uploaded)
-            self._request_json(
-                "POST",
-                self.config.management_url,
-                "/web/knowledgeSpaceFile/checkFile",
-                body={"spaceId": str(space_id), "uploadList": [{"fileName": item.get("fileName", "")} for item in uploaded_files]},
-                headers=self.config.management_headers
-            )
-            self._request_json(
-                "POST",
-                self.config.management_url,
-                "/web/knowledgeSpace/saveFile",
-                body={
-                    "spaceId": str(space_id),
-                    "uploadList": [{"id": item.get("id"), "fileName": item.get("fileName")} for item in uploaded_files]
-                },
-                headers=self.config.management_headers
-            )
+            context["upload_check_list"] = [{"fileName": item.get("fileName", "")} for item in uploaded_files]
+            context["upload_save_list"] = [{"id": item.get("id"), "fileName": item.get("fileName")} for item in uploaded_files]
+            self._execute_endpoint("step4_check_file", context)
+            self._execute_endpoint("step5_save_file", context)
         retries = 0
         publish_ids: list[int] = []
         kn_ids: list[str] = []
         while retries < self.config.poll_max_retries:
-            list_resp = self._request_json(
-                "POST",
-                self.config.management_url,
-                "/web/knowledgeSpace/getFileList",
-                body={"pageSize": 10, "pageNumber": 1, "keywords": "", "spaceId": str(space_id)},
-                headers=self.config.management_headers
-            )
+            list_resp, _, _ = self._execute_endpoint("step6_poll_file_list", context)
             pages = ((list_resp.get("data") or {}).get("pages") or [])
             if not pages and not uploaded_files:
                 break
@@ -201,13 +552,8 @@ class InternalV1Adapter:
         if retries >= self.config.poll_max_retries:
             raise InternalV1AdapterError("解析轮询超时")
         if publish_ids:
-            self._request_json(
-                "POST",
-                self.config.management_url,
-                "/web/knowledgeSpace/publishFile",
-                body={"spaceId": str(space_id), "event": "PUBLISHED", "ids": publish_ids},
-                headers=self.config.management_headers
-            )
+            context["publish_ids"] = publish_ids
+            self._execute_endpoint("step7_publish_file", context)
         return {
             "space_id": str(space_id),
             "publish_ids": publish_ids,
@@ -216,33 +562,32 @@ class InternalV1Adapter:
         }
 
     def fetch_chunks(self, kn_id: str) -> list[dict[str, Any]]:
-        resp = self._request_json(
-            "GET",
-            self.config.inference_url,
-            f"/v1/kn_json/{kn_id}/content",
-            headers=self.config.inference_headers
-        )
+        context = {"kn_id": kn_id, "global_token": self.config.auth_token or ""}
+        resp, _, _ = self._execute_endpoint("step8_fetch_chunks", context)
         data = resp.get("data")
         return data if isinstance(data, list) else []
 
     def execute_qa(self, *, query: str, space_id: str, vector_limit: int = 10) -> dict[str, Any]:
-        payload = {
+        context = {
             "query": query,
-            "session_id": f"mlops_{uuid.uuid4().hex[:8]}",
-            "user_id": "mlops_eval",
-            "retrieval_way": "dense",
-            "if_rag": True,
-            "vector_filter_cond": {"filter_ext_1": [str(space_id)]},
+            "target_space_id": str(space_id),
+            "space_id": str(space_id),
+            "global_token": self.config.auth_token or "",
+            "run_id": uuid.uuid4().hex[:8],
             "vector_limit": vector_limit,
-            "rerank_score_threshold": 0.1,
         }
-        url = self._join_url(self.config.inference_url, "/api/v1/qa/chat_v2")
+        endpoint = ((self.templates.get("endpoints") or {}).get("step9_execute_qa") or {})
+        request_cfg = endpoint.get("request") or {}
+        payload = self._render_value(request_cfg.get("body") or {}, context)
+        if not isinstance(payload, dict):
+            raise InternalV1AdapterError("step9_execute_qa 请求体模板无效")
+        url = self._join_url(self.config.inference_url, str(self._render_value(request_cfg.get("path", "/api/v1/qa/chat_v2"), context)))
         headers = self._build_headers(self.config.inference_headers)
         headers["Content-Type"] = "application/json"
         headers["Accept"] = "text/event-stream"
         req = request.Request(url=url, method="POST", data=json.dumps(payload).encode("utf-8"), headers=headers)
         answer_parts: list[str] = []
-        chunks: list[dict[str, Any]] = []
+        answer_chunks: list[str] = []
         try:
             with request.urlopen(req, timeout=max(self.config.request_timeout_seconds, 180)) as resp:
                 current_event = ""
@@ -257,28 +602,134 @@ class InternalV1Adapter:
                         continue
                     data_str = line.split(":", 1)[1].strip()
                     data_obj = json.loads(data_str) if data_str else {}
-                    if current_event == "chat_trace":
-                        for item in data_obj.get("context_items", []):
-                            retrieved = item.get("retrieved_file") or {}
-                            raw_content = retrieved.get("raw_content")
-                            if raw_content:
-                                chunks.append(
-                                    {
-                                        "raw_content": raw_content,
-                                        "similarity": retrieved.get("similarity"),
-                                        "related_imgs": retrieved.get("related_imgs") or [],
-                                        "kn_id": retrieved.get("kn_id"),
-                                    }
-                                )
-                    elif current_event == "chat_response_chunk":
+                    if current_event == "chat_response_chunk":
                         content = data_obj.get("content")
-                        if content:
+                        if content is None:
+                            content = data_obj.get("chunk")
+                        if isinstance(content, str):
                             answer_parts.append(content)
+                            answer_chunks.append(content)
                     elif current_event == "chat_end":
                         break
         except Exception as exc:
             raise InternalV1AdapterError(f"SSE 问答失败: {exc}") from exc
-        return {
-            "answer": "".join(answer_parts),
-            "chunks": chunks,
+        answer_text = "".join(answer_parts)
+        request_view = {
+            "url": url,
+            "method": "POST",
+            "headers": self._safe_headers(headers),
+            "body": payload,
         }
+        return {
+            "answer": answer_text,
+            "answer_chunks": answer_chunks,
+            "request": request_view,
+        }
+
+    def execute_diagnostic_step(self, step_key: str, context: dict[str, Any], overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+        overrides = overrides or {}
+        next_context = dict(context or {})
+        next_context["global_token"] = self.config.auth_token or ""
+        step = step_key.strip().lower()
+
+        if step == "step10_cleanup":
+            trace = {
+                "request": {"method": "N/A", "url": "N/A", "body": None},
+                "response": {"status_code": 200, "body": {"message": "当前系统未开放删除知识库接口，cleanup 已跳过"}},
+                "elapsed_ms": 0,
+            }
+            return {"step_key": step, "ok": True, "trace": trace, "context": next_context}
+
+        if step == "step1_create_space" and not next_context.get("space_name"):
+            next_context["space_name"] = f"mlops-diagnostic-{uuid.uuid4().hex[:6]}"
+        if step == "step1_create_space" and not next_context.get("description"):
+            next_context["description"] = "mlops diagnostic"
+
+        if "space_id" in overrides and "target_space_id" not in overrides:
+            overrides["target_space_id"] = overrides["space_id"]
+        if "target_space_id" in overrides and "space_id" not in overrides:
+            overrides["space_id"] = overrides["target_space_id"]
+
+        if step == "step3_upload_file":
+            probe_file_path = str(overrides.get("probe_file_path") or next_context.get("probe_file_path") or "")
+            if not probe_file_path:
+                raise InternalV1AdapterError("缺少 probe_file_path，无法上传文件")
+            overrides["current_file_path"] = probe_file_path
+            overrides["file_field"] = str(overrides.get("file_field") or next_context.get("file_field") or "file")
+        if step == "step8_fetch_chunks":
+            kn_id = overrides.get("kn_id") or next_context.get("kn_id")
+            if not kn_id:
+                kn_ids = next_context.get("kn_ids") or []
+                if isinstance(kn_ids, list) and kn_ids:
+                    kn_id = kn_ids[0]
+            if not kn_id:
+                raise InternalV1AdapterError("缺少 kn_id，无法获取片段。请先执行步骤6或手动填写 kn_id。")
+            overrides["kn_id"] = str(kn_id)
+            next_context["kn_id"] = str(kn_id)
+        if step == "step9_execute_qa":
+            space_id = overrides.get("space_id") or overrides.get("target_space_id") or next_context.get("space_id") or next_context.get("target_space_id")
+            if not space_id:
+                raise InternalV1AdapterError("缺少 space_id，无法执行问答。请先执行步骤2或手动填写 spaceId。")
+            space_id_str = str(space_id)
+            overrides["space_id"] = space_id_str
+            overrides["target_space_id"] = space_id_str
+            next_context["space_id"] = space_id_str
+            next_context["target_space_id"] = space_id_str
+            if not (overrides.get("run_id") or next_context.get("run_id")):
+                generated_run_id = uuid.uuid4().hex[:8]
+                overrides["run_id"] = generated_run_id
+                next_context["run_id"] = generated_run_id
+
+        run_context = dict(next_context)
+        run_context.update(overrides)
+        if step == "step9_execute_qa":
+            query = str(run_context.get("query") or "请总结知识库核心内容")
+            space_for_qa = str(run_context.get("target_space_id") or run_context.get("space_id") or "")
+            qa_result = self.execute_qa(query=query, space_id=space_for_qa)
+            trace = {
+                "request": qa_result.get("request") or {},
+                "response": {
+                    "status_code": 200,
+                    "body": {
+                        "answer": qa_result.get("answer", ""),
+                        "answer_chunks": qa_result.get("answer_chunks", []),
+                    },
+                },
+                "elapsed_ms": None,
+            }
+            return {
+                "step_key": step,
+                "ok": True,
+                "trace": trace,
+                "context": next_context,
+                "result": {
+                    "answer": qa_result.get("answer", ""),
+                    "answer_chunks": qa_result.get("answer_chunks", []),
+                },
+            }
+
+        data, trace, extracted = self._execute_endpoint(step, run_context)
+        next_context.update(extracted)
+
+        if "target_space_id" in next_context and "space_id" not in next_context:
+            next_context["space_id"] = next_context["target_space_id"]
+
+        if step == "step3_upload_file":
+            uploaded = data.get("data") or {}
+            prev = next_context.get("uploaded_files") or []
+            if not isinstance(prev, list):
+                prev = []
+            next_context["uploaded_files"] = [*prev, uploaded]
+            next_context["upload_check_list"] = [{"fileName": item.get("fileName", "")} for item in next_context["uploaded_files"]]
+            next_context["upload_save_list"] = [{"id": item.get("id"), "fileName": item.get("fileName")} for item in next_context["uploaded_files"]]
+        if step == "step6_poll_file_list":
+            pages = ((data.get("data") or {}).get("pages") or [])
+            publish_ids = [item.get("id") for item in pages if isinstance(item.get("id"), int)]
+            kn_ids = [str(item.get("id")) for item in pages if item.get("id") is not None]
+            next_context["publish_ids"] = publish_ids
+            next_context["kn_ids"] = kn_ids
+            return {"step_key": step, "ok": True, "trace": trace, "context": next_context, "result": {"pages": pages}}
+        if step == "step8_fetch_chunks":
+            return {"step_key": step, "ok": True, "trace": trace, "context": next_context, "result": {"chunks": data.get("data")}}
+
+        return {"step_key": step, "ok": True, "trace": trace, "context": next_context}

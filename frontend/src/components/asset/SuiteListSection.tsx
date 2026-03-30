@@ -24,8 +24,8 @@ export function SuiteListSection({ filteredSuites, onEnterSuite, onEditSuite, on
           {filteredSuites.map((suite) => (
             <tr key={suite.id}>
               <td style={{ fontWeight: 600, color: '#0f172a' }}>{suite.name}</td>
-              <td style={{ color: '#64748b' }}>0</td>
-              <td style={{ color: '#64748b' }}>0</td>
+              <td style={{ color: '#64748b' }}>{suite.doc_count ?? 0}</td>
+              <td style={{ color: '#64748b' }}>{suite.qa_count ?? 0}</td>
               <td style={{ color: '#64748b' }}>{suite.created_at ? new Date(suite.created_at).toLocaleString() : '-'}</td>
               <td>
                 <div className="row-actions" style={{ justifyContent: 'flex-start' }}>

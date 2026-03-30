@@ -3,6 +3,8 @@ export type TestSuite = {
   name: string
   description?: string
   created_at?: string
+  qa_count?: number
+  doc_count?: number
 }
 
 export type GoldenQA = {

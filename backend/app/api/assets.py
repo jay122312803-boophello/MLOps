@@ -45,9 +45,28 @@ def create_suite(body: TestSuiteCreate, session: Session = Depends(get_session))
     session.refresh(suite)
     return suite
 
-@router.get("/suites/", response_model=List[TestSuite])
+@router.get("/suites/")
 def get_suites(session: Session = Depends(get_session)):
-    return session.exec(select(TestSuite)).all()
+    suites = session.exec(select(TestSuite)).all()
+    qas = session.exec(select(GoldenQA)).all()
+    docs = session.exec(select(TestDocument)).all()
+    qa_count_map: dict[str, int] = {}
+    doc_count_map: dict[str, int] = {}
+    for qa in qas:
+        qa_count_map[qa.suite_id] = qa_count_map.get(qa.suite_id, 0) + 1
+    for doc in docs:
+        doc_count_map[doc.suite_id] = doc_count_map.get(doc.suite_id, 0) + 1
+    return [
+        {
+            "id": suite.id,
+            "name": suite.name,
+            "description": suite.description,
+            "created_at": suite.created_at,
+            "qa_count": qa_count_map.get(suite.id, 0),
+            "doc_count": doc_count_map.get(suite.id, 0),
+        }
+        for suite in suites
+    ]
 
 @router.put("/suites/{suite_id}", response_model=TestSuite)
 def update_suite(suite_id: str, body: TestSuiteUpdate, session: Session = Depends(get_session)):

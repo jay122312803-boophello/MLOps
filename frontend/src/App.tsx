@@ -24,6 +24,8 @@ function App() {
     deleteGoldenQa,
     uploadSuiteDoc,
     deleteSuiteDoc,
+    uploadDiagnosticProbeFile,
+    executeDiagnosticStep,
     updateTarget,
     deleteTarget,
     pingTarget,
@@ -130,6 +132,8 @@ function App() {
             deleteGoldenQa={deleteGoldenQa}
             uploadSuiteDoc={uploadSuiteDoc}
             deleteSuiteDoc={deleteSuiteDoc}
+            uploadDiagnosticProbeFile={uploadDiagnosticProbeFile}
+            executeDiagnosticStep={executeDiagnosticStep}
             updateTarget={updateTarget}
             deleteTarget={deleteTarget}
             pingTarget={pingTarget}
@@ -152,6 +156,8 @@ function App() {
             deleteGoldenQa={deleteGoldenQa}
             uploadSuiteDoc={uploadSuiteDoc}
             deleteSuiteDoc={deleteSuiteDoc}
+            uploadDiagnosticProbeFile={uploadDiagnosticProbeFile}
+            executeDiagnosticStep={executeDiagnosticStep}
             updateTarget={updateTarget}
             deleteTarget={deleteTarget}
             pingTarget={pingTarget}

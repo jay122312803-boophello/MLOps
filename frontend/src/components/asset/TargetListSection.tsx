@@ -8,6 +8,7 @@ type TargetListSectionProps = {
   onCopyUrl: (target: TargetConfig) => void
   onEdit: (target: TargetConfig) => void
   onPing: (target: TargetConfig) => void
+  onDiagnostic: (target: TargetConfig) => void
   onDelete: (target: TargetConfig) => void
 }
 
@@ -19,6 +20,7 @@ export function TargetListSection({
   onCopyUrl,
   onEdit,
   onPing,
+  onDiagnostic,
   onDelete
 }: TargetListSectionProps) {
   return (
@@ -66,6 +68,9 @@ export function TargetListSection({
                     </button>
                     <button className="asset-icon-btn warning" data-tooltip="测试连通性" disabled={pingPending} onClick={() => onPing(target)}>
                       <i className="fa-solid fa-bolt" />
+                    </button>
+                    <button className="asset-icon-btn" data-tooltip="深度连通性测试" onClick={() => onDiagnostic(target)}>
+                      <i className="fa-solid fa-flask-vial" />
                     </button>
                     <button className="asset-icon-btn danger" data-tooltip="删除" disabled={deletePending} onClick={() => onDelete(target)}>
                       <i className="fa-solid fa-trash-can" />

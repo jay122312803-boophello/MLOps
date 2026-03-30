@@ -27,6 +27,73 @@ type GroupKey = 'ingestion' | 'inference' | 'lifecycle'
 const OPTIONAL_API_KEYS: ApiFieldKey[] = ['trigger_vectorize', 'parse_status', 'retrieve_only', 'generate_only', 'sandbox_status']
 const DEFAULT_MANAGEMENT_URL = 'http://10.88.36.61:23018'
 const DEFAULT_INFERENCE_URL = 'http://10.88.36.61:23118'
+const DEFAULT_INTERNAL_TEMPLATE = {
+  adapter_version: 'internal_v1.0',
+  global_headers: {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer {{global_token}}'
+  },
+  endpoints: {
+    step1_create_space: {
+      base: 'management',
+      request: { method: 'POST', path: '/web/knowledgeSpace/add', body: { name: '{{space_name}}', attribute: 2, label: '20', description: '{{description}}', parentId: null } },
+      response: { expect_status: 200 }
+    },
+    step2_get_space_id: {
+      base: 'management',
+      request: { method: 'GET', path: '/web/knowledgeSpace/spaceList', params: { pageSize: 50, pageNumber: 1 } },
+      response: { expect_status: 200, extract: { target_space_id: "$.data.pages[?(@.name=='{{space_name}}')].id" } }
+    },
+    step3_upload_file: {
+      base: 'management',
+      request: { method: 'POST', path: '/web/knowledgeSpace/fileUpload', formData: { spaceId: '{{target_space_id}}', file: '{{current_file_path}}' } },
+      response: { expect_status: 200, extract: { uploaded_file_id: '$.data.id', uploaded_file_name: '$.data.fileName' } }
+    },
+    step4_check_file: {
+      base: 'management',
+      request: { method: 'POST', path: '/web/knowledgeSpaceFile/checkFile', body: { spaceId: '{{target_space_id}}', uploadList: '{{upload_check_list}}' } },
+      response: { expect_status: 200 }
+    },
+    step5_save_file: {
+      base: 'management',
+      request: { method: 'POST', path: '/web/knowledgeSpace/saveFile', body: { spaceId: '{{target_space_id}}', uploadList: '{{upload_save_list}}' } },
+      response: { expect_status: 200 }
+    },
+    step6_poll_file_list: {
+      base: 'management',
+      request: { method: 'POST', path: '/web/knowledgeSpace/getFileList', body: { pageSize: 10, pageNumber: 1, keywords: '', spaceId: '{{target_space_id}}' } },
+      response: { expect_status: 200 }
+    },
+    step7_publish_file: {
+      base: 'management',
+      request: { method: 'POST', path: '/web/knowledgeSpace/publishFile', body: { spaceId: '{{target_space_id}}', event: 'PUBLISHED', ids: '{{publish_ids}}' } },
+      response: { expect_status: 200 }
+    },
+    step8_fetch_chunks: {
+      base: 'inference',
+      request: { method: 'GET', path: '/v1/kn_json/{{kn_id}}/content' },
+      response: { expect_status: 200 }
+    },
+    step9_execute_qa: {
+      base: 'inference',
+      request: {
+        method: 'POST',
+        path: '/v1/qa/chat_v2',
+        body: {
+          query: '{{query}}',
+          session_id: 'mlops_{{run_id}}',
+          user_id: 'mlops_eval',
+          retrieval_way: 'dense',
+          if_rag: true,
+          vector_filter_cond: { filter_ext_1: ['{{target_space_id}}'] },
+          vector_limit: 10,
+          rerank_score_threshold: 0.1
+        }
+      },
+      response: { expect_status: 200 }
+    }
+  }
+}
 
 const API_GROUPS: Array<{ key: GroupKey; title: string; subtitle: string; items: Array<{ key: ApiFieldKey; label: string }> }> = [
   {
@@ -68,6 +135,8 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
   const [adapterMode, setAdapterMode] = useState<'generic' | 'internal_v1'>('generic')
   const [managementUrl, setManagementUrl] = useState(DEFAULT_MANAGEMENT_URL)
   const [inferenceUrl, setInferenceUrl] = useState(DEFAULT_INFERENCE_URL)
+  const [internalTemplateJson, setInternalTemplateJson] = useState(JSON.stringify(DEFAULT_INTERNAL_TEMPLATE, null, 2))
+  const [templateError, setTemplateError] = useState('')
   const [routes, setRoutes] = useState<Record<ApiFieldKey, string>>({ ...DEFAULT_ROUTES })
   const [apiQueryReq, setApiQueryReq] = useState('payload.question')
   const [apiQueryResAns, setApiQueryResAns] = useState('$.data.answer')
@@ -115,10 +184,14 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
           setAdapterMode('internal_v1')
           setManagementUrl(internalConfig.management_url || schema.management_url || target.api_url || DEFAULT_MANAGEMENT_URL)
           setInferenceUrl(internalConfig.inference_url || schema.inference_url || DEFAULT_INFERENCE_URL)
+          setInternalTemplateJson(JSON.stringify(internalConfig.templates || DEFAULT_INTERNAL_TEMPLATE, null, 2))
+          setTemplateError('')
         } else {
           setAdapterMode('generic')
           setManagementUrl(DEFAULT_MANAGEMENT_URL)
           setInferenceUrl(DEFAULT_INFERENCE_URL)
+          setInternalTemplateJson(JSON.stringify(DEFAULT_INTERNAL_TEMPLATE, null, 2))
+          setTemplateError('')
         }
         const capabilities = schema.capabilities || {}
         const ingestion = capabilities.ingestion || {}
@@ -175,6 +248,8 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
         setAdapterMode('generic')
         setManagementUrl(DEFAULT_MANAGEMENT_URL)
         setInferenceUrl(DEFAULT_INFERENCE_URL)
+        setInternalTemplateJson(JSON.stringify(DEFAULT_INTERNAL_TEMPLATE, null, 2))
+        setTemplateError('')
         setRoutes({ ...DEFAULT_ROUTES })
         setApiQueryReq('payload.question')
         setApiQueryResAns('$.data.answer')
@@ -342,6 +417,25 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
                   <span style={{ color: '#ef4444', marginLeft: 4 }}>*</span>
                 </label>
                 <input className="form-input" style={{ background: '#fff' }} value={inferenceUrl} onChange={(e) => setInferenceUrl(e.target.value)} placeholder={DEFAULT_INFERENCE_URL} />
+              </div>
+              <div className="form-item">
+                <label className="form-label" style={{ fontWeight: 600, color: '#334155' }}>适配器模板 JSON</label>
+                <textarea
+                  className="form-input"
+                  style={{ minHeight: 220, background: '#0b1220', color: '#dbeafe', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', fontSize: 12 }}
+                  value={internalTemplateJson}
+                  onChange={(e) => {
+                    setInternalTemplateJson(e.target.value)
+                    try {
+                      const parsed = JSON.parse(e.target.value)
+                      if (!parsed || typeof parsed !== 'object') throw new Error('模板必须是 JSON 对象')
+                      setTemplateError('')
+                    } catch (error: any) {
+                      setTemplateError(error?.message || '模板 JSON 非法')
+                    }
+                  }}
+                />
+                {templateError ? <div style={{ marginTop: 6, color: '#ef4444', fontSize: 12 }}>模板错误：{templateError}</div> : <div style={{ marginTop: 6, color: '#64748b', fontSize: 12 }}>支持 {'{{var}}'} 变量插值与 JSONPath extract 配置。</div>}
               </div>
             </>
           ) : null}
@@ -521,8 +615,18 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
           <button className="btn btn-outline" onClick={onClose}>取消</button>
           <button
             className="btn btn-primary"
-            disabled={!targetName.trim() || (adapterMode === 'internal_v1' ? (!managementUrl.trim() || !inferenceUrl.trim()) : !targetApiUrl.trim()) || isPending}
+            disabled={!targetName.trim() || (adapterMode === 'internal_v1' ? (!managementUrl.trim() || !inferenceUrl.trim() || !!templateError) : !targetApiUrl.trim()) || isPending}
             onClick={() => {
+              let parsedTemplate: any = null
+              if (adapterMode === 'internal_v1') {
+                try {
+                  parsedTemplate = JSON.parse(internalTemplateJson)
+                  setTemplateError('')
+                } catch (error: any) {
+                  setTemplateError(error?.message || '模板 JSON 非法')
+                  return
+                }
+              }
               const internalSchema = {
                 adapter_type: 'internal_v1',
                 management_url: managementUrl.trim(),
@@ -532,7 +636,8 @@ export function TargetDrawer({ open, onClose, target, onSave, isPending }: Targe
                   inference_url: inferenceUrl.trim(),
                   poll_max_retries: 60,
                   poll_interval_seconds: 5,
-                  request_timeout_seconds: 60
+                  request_timeout_seconds: 60,
+                  templates: parsedTemplate
                 }
               }
               const genericSchema = {
