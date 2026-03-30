@@ -211,8 +211,11 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
   })
 
   const createParseRun = useMutation({
-    mutationFn: async (payload: { suite_id: string; target_id: string }) =>
-      (await api.post<any>('/parse-runs', payload)).data,
+    mutationFn: async (payload: { suite_id: string; target_id: string; background?: boolean }) =>
+      (await api.post<any>(`/parse-runs?background=${payload.background ? 'true' : 'false'}`, {
+        suite_id: payload.suite_id,
+        target_id: payload.target_id
+      })).data,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['parse-runs'] })
   })
 

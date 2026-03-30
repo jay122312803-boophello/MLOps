@@ -14,11 +14,9 @@ type ParseRunsSectionProps = {
   setParseSearchText: (value: string) => void
   createParsePending: boolean
   deleteParsePending: boolean
-  retryParsePending: boolean
   onCreateParse: () => void
   onOpenParseSnapshot: (runId: string) => void
   onDeleteParseRun: (runId: string) => void
-  onRetryParseRun: (runId: string) => void
 }
 
 export function ParseRunsSection({
@@ -33,11 +31,9 @@ export function ParseRunsSection({
   setParseSearchText,
   createParsePending,
   deleteParsePending,
-  retryParsePending,
   onCreateParse,
   onOpenParseSnapshot,
   onDeleteParseRun,
-  onRetryParseRun
 }: ParseRunsSectionProps) {
   return (
     <div className="panel-frame scheduling-panel-shell">
@@ -102,9 +98,6 @@ export function ParseRunsSection({
                   <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
                     <button className="asset-icon-btn primary" data-tooltip="查看分块快照" onClick={() => onOpenParseSnapshot(pr.id)}>
                       <i className="fa-solid fa-file-lines" />
-                    </button>
-                    <button className="asset-icon-btn warning" data-tooltip="重试任务" onClick={() => onRetryParseRun(pr.id)} disabled={retryParsePending}>
-                      <i className="fa-solid fa-rotate-right" />
                     </button>
                     <button className="asset-icon-btn danger" data-tooltip="删除" onClick={() => onDeleteParseRun(pr.id)} disabled={deleteParsePending}>
                       <i className="fa-solid fa-trash-can" />

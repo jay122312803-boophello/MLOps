@@ -9,6 +9,8 @@ type ParseDrawerProps = {
   open: boolean
   onClose: () => void
   runId: string
+  autoStart?: boolean
+  onAutoStartConsumed?: () => void
 }
 
 type StepResult = {
@@ -66,7 +68,7 @@ function normalizeStepStatus(status: unknown): SnapshotStepStatus {
   return 'pending'
 }
 
-export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
+export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoStartConsumed }: ParseDrawerProps) {
   const [runningStep, setRunningStep] = useState(false)
   const [contextState, setContextState] = useState<Record<string, unknown>>({})
   const [localStepLogs, setLocalStepLogs] = useState<Record<string, StepResult>>({})
@@ -84,6 +86,7 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
   const [requestBodyEdit, setRequestBodyEdit] = useState('')
   const [isEditingBody, setIsEditingBody] = useState(false)
   const [previewPayloads, setPreviewPayloads] = useState<Record<string, StepResult>>({})
+  const [autoStartHandledRunId, setAutoStartHandledRunId] = useState('')
 
   const detailQuery = useQuery({
     queryKey: ['parse-run-detail', runId],
@@ -355,8 +358,6 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
     return overrides
   }, [overrideSpaceId, overrideKnId])
 
-  if (!open) return null
-
   const runOneStep = async (stepKey: string, payloadOverride?: string) => {
     setRunningStep(true)
     let overrideBodyObj = undefined
@@ -472,6 +473,23 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
       setRunningStep(false)
     }
   }
+
+  useEffect(() => {
+    if (!open || !autoStart || !runId) return
+    if (autoStartHandledRunId === runId) return
+    if (detailQuery.isLoading || runningStep) return
+    if (!Array.isArray(processSteps) || processSteps.length === 0) return
+    if (Object.keys(persistedStepResults || {}).length > 0) {
+      setAutoStartHandledRunId(runId)
+      onAutoStartConsumed?.()
+      return
+    }
+    setAutoStartHandledRunId(runId)
+    onAutoStartConsumed?.()
+    void runAll()
+  }, [open, autoStart, runId, autoStartHandledRunId, detailQuery.isLoading, runningStep, processSteps, persistedStepResults])
+
+  if (!open) return null
 
   const onSelectDocument = async (docName: string) => {
     setSelectedDocKey(docName)
@@ -732,7 +750,7 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
                       <div style={{ fontWeight: 700, padding: '12px 12px 8px 12px', flexShrink: 0 }}>Request</div>
                       <div style={{ padding: '0 12px 12px 12px', flex: 1, display: 'flex', flexDirection: 'column' }}>
                         <div style={{ fontSize: 12, marginBottom: 8, color: '#94a3b8', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
-                          {selectedStepPayload?.trace?.request?.method || 'GET'} {selectedStepPayload?.trace?.request?.url || 'URL_NOT_READY'}
+                          {String(selectedStepPayload?.trace?.request?.method || 'GET')} {String(selectedStepPayload?.trace?.request?.url || 'URL_NOT_READY')}
                         </div>
                         <textarea
                           style={{

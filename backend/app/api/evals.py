@@ -1,6 +1,6 @@
 import uuid
 import time
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
 from typing import List
@@ -338,7 +338,7 @@ def get_parse_runs(session: Session = Depends(get_session)):
     ]
 
 @router.post("/parse-runs")
-def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_session)):
+def create_parse_run(body: ParseRunCreate, background: bool = Query(False), session: Session = Depends(get_session)):
     suite = session.get(TestSuite, body.suite_id)
     target = session.get(TargetConfig, body.target_id)
     if not suite or not target:
@@ -398,7 +398,10 @@ def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_sessio
     session.add(new_run)
     session.commit()
     session.refresh(new_run)
-    task = run_parse_pipeline.delay(new_run.id)
+    task_id = None
+    if background:
+        task = run_parse_pipeline.delay(new_run.id)
+        task_id = task.id
     return {
         "id": new_run.id,
         "suite_id": new_run.suite_id,
@@ -411,7 +414,7 @@ def create_parse_run(body: ParseRunCreate, session: Session = Depends(get_sessio
         "duration": new_run.duration,
         "created_at": new_run.created_at.isoformat() if new_run.created_at else None,
         "api_plan": new_run.api_plan,
-        "task_id": task.id,
+        "task_id": task_id,
     }
 
 
@@ -629,16 +632,27 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                             merged_context["uploaded_files"] = uploaded_files
 
                 if not merged_context.get("upload_check_list"):
-                    if uploaded_files:
+                    normalized_uploads = merged_context.get("normalized_uploads", [])
+                    if normalized_uploads:
+                        merged_context["upload_check_list"] = [{"fileName": item.get("fileName", "")} for item in normalized_uploads if item.get("fileName")]
+                    elif uploaded_files:
                         merged_context["upload_check_list"] = [{"fileName": item.get("fileName", "")} for item in uploaded_files if item.get("fileName")]
                     else:
                         merged_context["upload_check_list"] = [{"fileName": doc.filename} for doc in docs if doc.filename]
                 if not merged_context.get("upload_save_list"):
-                    merged_context["upload_save_list"] = [
-                        {"id": item.get("id"), "fileName": item.get("fileName")}
-                        for item in uploaded_files
-                        if item.get("id") is not None and item.get("fileName")
-                    ]
+                    normalized_uploads = merged_context.get("normalized_uploads", [])
+                    if normalized_uploads:
+                        merged_context["upload_save_list"] = [
+                            {"id": item.get("id"), "fileName": item.get("fileName")}
+                            for item in normalized_uploads
+                            if item.get("id") is not None and item.get("fileName")
+                        ]
+                    else:
+                        merged_context["upload_save_list"] = [
+                            {"id": item.get("id"), "fileName": item.get("fileName")}
+                            for item in uploaded_files
+                            if item.get("id") is not None and item.get("fileName")
+                        ]
                 if step_key == "step5_save_file":
                     normalized_save_list = []
                     source_uploaded = merged_context.get("uploaded_files") if isinstance(merged_context.get("uploaded_files"), list) else []
@@ -672,6 +686,16 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                         if file_name and file_id is not None:
                             normalized_save_list.append({"id": file_id, "fileName": file_name})
                     if not normalized_save_list:
+                        normalized_uploads = merged_context.get("normalized_uploads", [])
+                        if normalized_uploads:
+                            for item in normalized_uploads:
+                                if not isinstance(item, dict):
+                                    continue
+                                file_name = item.get("fileName")
+                                file_id = item.get("id")
+                                if file_name and file_id is not None:
+                                    normalized_save_list.append({"id": file_id, "fileName": file_name})
+                    if not normalized_save_list:
                         save_list = merged_context.get("upload_save_list") if isinstance(merged_context.get("upload_save_list"), list) else []
                         for item in save_list:
                             if not isinstance(item, dict):
@@ -683,6 +707,17 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     if not normalized_save_list:
                         check_list = merged_context.get("upload_check_list") if isinstance(merged_context.get("upload_check_list"), list) else []
                         normalized_save_list = [{"fileName": item.get("fileName")} for item in check_list if isinstance(item, dict) and item.get("fileName")]
+                    if not any(isinstance(item, dict) and item.get("id") is not None for item in normalized_save_list):
+                        normalized_uploads = merged_context.get("normalized_uploads", [])
+                        if normalized_uploads:
+                            for item in normalized_uploads:
+                                if not isinstance(item, dict):
+                                    continue
+                                file_name = item.get("fileName")
+                                file_id = item.get("id")
+                                if file_name and file_id is not None:
+                                    normalized_save_list.append({"id": file_id, "fileName": file_name})
+                    
                     if not any(isinstance(item, dict) and item.get("id") is not None for item in normalized_save_list):
                         recovered_uploads = []
                         for doc in docs:
@@ -730,7 +765,19 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     }
                     if repeated_names:
                         for item in normalized_save_list:
-                            if isinstance(item, dict) and str(item.get("fileName") or "") in repeated_names:
+                            item_name = str(item.get("fileName") or "")
+                            if not item_name: continue
+                            
+                            is_repeated = False
+                            if item_name in repeated_names:
+                                is_repeated = True
+                            else:
+                                for r_name in repeated_names:
+                                    if r_name.endswith("_" + item_name) or item_name.endswith("_" + r_name):
+                                        is_repeated = True
+                                        break
+                                        
+                            if is_repeated:
                                 item["operationType"] = 2
                     merged_context["upload_save_list"] = normalized_save_list
                 if not (merged_context.get("space_id") or merged_context.get("target_space_id")):
@@ -773,7 +820,10 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                             and item.get("id") is not None
                             and str(item.get("resolveStatus") or "") == "解析成功"
                             and str(item.get("publishStatus") or "") == "未发布"
-                            and (not target_names or str(item.get("name") or "") in target_names)
+                            and (not target_names or any(
+                                str(item.get("name") or "") == t_name or str(item.get("name") or "").endswith("_" + t_name) or t_name.endswith("_" + str(item.get("name") or ""))
+                                for t_name in target_names
+                            ))
                         ]
                         merged_context["publish_ids"] = [item.get("id") for item in candidate_pages if isinstance(item.get("id"), int)]
                         merged_context["kn_ids"] = [str(item.get("id")) for item in candidate_pages if item.get("id") is not None]
@@ -830,17 +880,24 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     result_obj = one.get("result") if isinstance(one.get("result"), dict) else {}
                     trace_body = ((((one.get("trace") or {}).get("response") or {}).get("body")) or {})
                     data_obj = trace_body.get("data") if isinstance(trace_body, dict) and isinstance(trace_body.get("data"), dict) else {}
+                    
                     file_id = result_obj.get("id") if result_obj.get("id") is not None else data_obj.get("id")
                     remote_file_name = result_obj.get("fileName") if result_obj.get("fileName") else data_obj.get("fileName")
+                    
+                    actual_file_name = doc.filename
+                    if remote_file_name and "_" in remote_file_name and len(remote_file_name) > 32:
+                         actual_file_name = remote_file_name
+
                     normalized_uploads.append(
                         {
                             "id": file_id,
-                            "fileName": doc.filename,
+                            "fileName": actual_file_name,
                             "remoteFileName": remote_file_name,
                         }
                     )
-                    upload_traces.append({"file": doc.filename, "trace": one.get("trace"), "result": one.get("result")})
+                    upload_traces.append({"file": actual_file_name, "trace": one.get("trace"), "result": one.get("result")})
                 merged_context["uploaded_files"] = normalized_uploads
+                merged_context["normalized_uploads"] = normalized_uploads
                 result_payload = {"uploads": upload_traces, "items": normalized_uploads}
                 trace_payload = {
                     "request": {
@@ -879,7 +936,10 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     if isinstance(item, dict)
                     and item.get("id") is not None
                     and str(item.get("publishStatus") or "") == "已发布"
-                    and (not target_names or str(item.get("name") or "") in target_names)
+                    and (not target_names or any(
+                        str(item.get("name") or "") == t_name or str(item.get("name") or "").endswith("_" + t_name) or t_name.endswith("_" + str(item.get("name") or ""))
+                        for t_name in target_names
+                    ))
                 ]
                 kn_ids = published_kn_ids or (merged_context.get("kn_ids") if isinstance(merged_context.get("kn_ids"), list) else [])
                 if overrides.get("kn_id"):
@@ -980,7 +1040,10 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                             pages_try = []
                         matched = [
                             item for item in pages_try
-                            if isinstance(item, dict) and (not target_names or str(item.get("name") or "") in target_names)
+                            if isinstance(item, dict) and (not target_names or any(
+                                str(item.get("name") or "") == t_name or str(item.get("name") or "").endswith("_" + t_name) or t_name.endswith("_" + str(item.get("name") or ""))
+                                for t_name in target_names
+                            ))
                         ]
                         ready = all(str(item.get("resolveStatus") or "") == "解析成功" for item in matched) if matched else False
                         one = one_try

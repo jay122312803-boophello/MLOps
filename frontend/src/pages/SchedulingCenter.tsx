@@ -19,9 +19,8 @@ type SchedulingCenterProps = {
   runEval: UseMutationResult<{ run_id: string; task_id: string }, Error, { suite_id: string; target_id: string; target_system_version?: string }, unknown>
   deleteRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
   deleteSandbox: UseMutationResult<{ ok: boolean }, Error, { sandbox_id: string }, unknown>
-  createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string }, unknown>
+  createParseRun: UseMutationResult<any, Error, { suite_id: string; target_id: string; background?: boolean }, unknown>
   deleteParseRun: UseMutationResult<{ ok: boolean }, Error, { run_id: string }, unknown>
-  retryParseRun: UseMutationResult<{ ok: boolean; task_id: string; run_id: string }, Error, { run_id: string }, unknown>
   onOpenTraceRun: (runId: string) => void
   scheduleSection?: '解析与分块' | '检索与回答' | '沙箱管理'
   refetchRuns?: () => void
@@ -41,7 +40,6 @@ export function SchedulingCenter({
   deleteSandbox,
   createParseRun,
   deleteParseRun,
-  retryParseRun,
   onOpenTraceRun,
   scheduleSection = '检索与回答',
   refetchRuns,
@@ -65,6 +63,7 @@ export function SchedulingCenter({
 
   const [showParseDrawer, setShowParseDrawer] = useState(false)
   const [activeParseRunId, setActiveParseRunId] = useState('')
+  const [autoStartParseRunId, setAutoStartParseRunId] = useState('')
   const [optimisticRun, setOptimisticRun] = useState<{ id: string; run_id: string; status: string; created_at: string } | null>(null)
 
   const [showSandboxDrawer, setShowSandboxDrawer] = useState(false)
@@ -240,10 +239,19 @@ export function SchedulingCenter({
           setParseSearchText={setParseSearchText}
           createParsePending={createParseRun.isPending}
           deleteParsePending={deleteParseRun.isPending}
-          retryParsePending={retryParseRun.isPending}
           onCreateParse={() => {
             if (!draftSuiteId || !draftTargetId) return alert('请先选择测试集和目标环境')
-            createParseRun.mutate({ suite_id: draftSuiteId, target_id: draftTargetId })
+            createParseRun.mutate(
+              { suite_id: draftSuiteId, target_id: draftTargetId, background: false },
+              {
+                onSuccess: (data) => {
+                  if (!data?.id) return
+                  setActiveParseRunId(data.id)
+                  setAutoStartParseRunId(data.id)
+                  setShowParseDrawer(true)
+                }
+              }
+            )
           }}
           onDeleteParseRun={(runId) => {
             setConfirmDialog({
@@ -255,26 +263,22 @@ export function SchedulingCenter({
               }
             })
           }}
-          onRetryParseRun={(runId) => {
-            setConfirmDialog({
-              title: '重试解析任务',
-              description: '将清空当前任务的过程状态与中间结果，并重新执行解析流程。',
-              details: [{ label: '任务 ID', value: runId }],
-              onConfirm: () => {
-                retryParseRun.mutate({ run_id: runId })
-              }
-            })
-          }}
           onOpenParseSnapshot={(runId) => {
             setActiveParseRunId(runId)
+            setAutoStartParseRunId('')
             setShowParseDrawer(true)
           }}
         />
 
         <ParseDrawer
           open={showParseDrawer}
-          onClose={() => setShowParseDrawer(false)}
+          onClose={() => {
+            setShowParseDrawer(false)
+            setAutoStartParseRunId('')
+          }}
           runId={activeParseRunId}
+          autoStart={!!activeParseRunId && activeParseRunId === autoStartParseRunId}
+          onAutoStartConsumed={() => setAutoStartParseRunId('')}
         />
         <ConfirmDialog
           open={!!confirmDialog}

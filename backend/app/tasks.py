@@ -233,6 +233,7 @@ def run_parse_pipeline(self, parse_run_id: str):
 
                 _set_parse_step(run, "step3_upload_file", "running"); session.add(run); session.commit()
                 upload_traces: list[dict] = []
+                normalized_uploads: list[dict] = []
                 for doc in docs:
                     if not doc.stored_path:
                         continue
@@ -243,13 +244,40 @@ def run_parse_pipeline(self, parse_run_id: str):
                         _mark_parse_step_failed(run, "step3_upload_file", str(exc), trace)
                         session.add(run); session.commit()
                         raise
-                    context = step3.get("context", context)
-                    upload_traces.append({"file": doc.filename, "trace": step3.get("trace"), "result": step3.get("result")})
+                    context = step3.get("context", context)  # update context
+                    
+                    result_obj = step3.get("result") if isinstance(step3.get("result"), dict) else {}
+                    trace_body = ((((step3.get("trace") or {}).get("response") or {}).get("body")) or {})
+                    data_obj = trace_body.get("data") if isinstance(trace_body, dict) and isinstance(trace_body.get("data"), dict) else {}
+                    
+                    file_id = result_obj.get("id") if result_obj.get("id") is not None else data_obj.get("id")
+                    remote_file_name = result_obj.get("fileName") if result_obj.get("fileName") else data_obj.get("fileName")
+                    
+                    actual_file_name = doc.filename
+                    if remote_file_name and "_" in remote_file_name and len(remote_file_name) > 32:
+                        actual_file_name = remote_file_name
+                        
+                    normalized_uploads.append(
+                        {
+                            "id": file_id,
+                            "fileName": actual_file_name,
+                            "remoteFileName": remote_file_name,
+                        }
+                    )
+                    
+                    upload_traces.append({"file": actual_file_name, "trace": step3.get("trace"), "result": step3.get("result")})
+                context["normalized_uploads"] = normalized_uploads
                 _set_parse_step(run, "step3_upload_file", "done", note=f"已上传 {len(docs)} 个文件")
                 _set_parse_step_result(run, "step3_upload_file", {"uploads": upload_traces})
                 session.add(run); session.commit()
 
                 _set_parse_step(run, "step4_check_file", "running"); session.add(run); session.commit()
+                normalized_uploads = context.get("normalized_uploads", [])
+                if normalized_uploads:
+                    context["upload_check_list"] = [{"fileName": item.get("fileName", "")} for item in normalized_uploads if item.get("fileName")]
+                else:
+                    context["upload_check_list"] = [{"fileName": doc.filename} for doc in docs if doc.filename]
+                
                 try:
                     step4 = adapter.execute_diagnostic_step("step4_check_file", context, {})
                 except Exception as exc:
@@ -263,6 +291,57 @@ def run_parse_pipeline(self, parse_run_id: str):
                 session.add(run); session.commit()
 
                 _set_parse_step(run, "step5_save_file", "running"); session.add(run); session.commit()
+                normalized_save_list = []
+                for item in normalized_uploads:
+                    if item.get("id") is not None and item.get("fileName"):
+                        normalized_save_list.append({"id": item.get("id"), "fileName": item.get("fileName")})
+                
+                if not normalized_save_list:
+                    normalized_save_list = [{"fileName": item.get("fileName")} for item in context.get("upload_check_list", []) if item.get("fileName")]
+                    
+                repeated_rows = []
+                step4_result = step4.get("result") if isinstance(step4.get("result"), dict) else {}
+                if step4_result.get("rows"):
+                    repeated_rows.extend(step4_result.get("rows"))
+                trace_body = (((step4.get("trace") or {}).get("response") or {}).get("body")) or {}
+                trace_data = trace_body.get("data") if isinstance(trace_body, dict) else None
+                if isinstance(trace_data, list):
+                    repeated_rows.extend([item for item in trace_data if isinstance(item, dict)])
+                elif isinstance(trace_data, dict):
+                    nested_rows = trace_data.get("rows") if isinstance(trace_data.get("rows"), list) else []
+                    if nested_rows:
+                        repeated_rows.extend([item for item in nested_rows if isinstance(item, dict)])
+                    elif trace_data.get("fileName"):
+                        repeated_rows.append(trace_data)
+                        
+                repeated_names = {
+                    str(item.get("fileName"))
+                    for item in repeated_rows
+                    if isinstance(item, dict) and bool(item.get("repeated")) and item.get("fileName")
+                }
+                
+                # Check for repeated names mapping to our normalized save list
+                # Since normalized_save_list might use the original name (mlops.txt) 
+                # but repeated_rows might use the remote name (xxx_mlops.txt), 
+                # we should match on suffixes as well if exact match fails.
+                if repeated_names:
+                    for item in normalized_save_list:
+                        item_name = str(item.get("fileName") or "")
+                        if not item_name: continue
+                        
+                        is_repeated = False
+                        if item_name in repeated_names:
+                            is_repeated = True
+                        else:
+                            for r_name in repeated_names:
+                                if r_name.endswith("_" + item_name) or item_name.endswith("_" + r_name):
+                                    is_repeated = True
+                                    break
+                                    
+                        if is_repeated:
+                            item["operationType"] = 2
+
+                context["upload_save_list"] = normalized_save_list
                 try:
                     step5 = adapter.execute_diagnostic_step("step5_save_file", context, {})
                 except Exception as exc:
