@@ -153,6 +153,13 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
       enabled: !!suiteId
     })
 
+  const useParseRunChunks = (runId: string, knId: string | null, page: number = 1, size: number = 50) =>
+    useQuery({
+      queryKey: ['parse-chunks', runId, knId, page, size],
+      queryFn: async () => (await api.get<{ total: number; current_page: number; size: number; chunks: any[] }>(`/parse-runs/${runId}/chunks?kn_id=${knId}&page=${page}&size=${size}`)).data,
+      enabled: !!runId && !!knId
+    })
+
   const uploadSuiteDoc = useMutation({
     mutationFn: async (payload: { suite_id: string; file: File; overwrite?: boolean }) => {
       const formData = new FormData()
@@ -259,6 +266,7 @@ export function useEvalPlatform(schedulePollingEnabled = false) {
     retryParseRun,
     useSuiteQas,
     useSuiteDocs,
+    useParseRunChunks,
     uploadSuiteDoc,
     deleteSuiteDoc,
     uploadDiagnosticProbeFile,

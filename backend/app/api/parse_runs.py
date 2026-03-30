@@ -161,6 +161,55 @@ def get_parse_run_detail(run_id: str, session: Session = Depends(get_session)):
         "runtime": runtime,
     }
 
+@router.get("/parse-runs/{run_id}/chunks")
+def get_parse_run_chunks(run_id: str, kn_id: str = Query(...), page: int = Query(1, ge=1), size: int = Query(50, ge=1, le=200)):
+    try:
+        from app.core.mongo import MongoDBClient
+        db = MongoDBClient.get_db()
+        # Find the specific chunk snapshot in MongoDB
+        snapshot = db.chunk_snapshots.find_one({"run_id": run_id, "kn_id": str(kn_id)})
+        
+        if not snapshot or "raw_data" not in snapshot:
+            return {"total": 0, "current_page": page, "chunks": []}
+            
+        raw_data = snapshot["raw_data"]
+        if not isinstance(raw_data, list):
+            raw_data = []
+            
+        # Data Dehydration: Extract only the plain text
+        dehydrated_chunks = []
+        chunk_index = 1
+        for node in raw_data:
+            if not isinstance(node, dict):
+                continue
+            paragraphs = node.get("paragraphs", [])
+            if isinstance(paragraphs, list):
+                for para in paragraphs:
+                    if isinstance(para, str) and para.strip():
+                        text = para.strip()
+                        dehydrated_chunks.append({
+                            "chunk_index": chunk_index,
+                            "length": len(text),
+                            "text": text
+                        })
+                        chunk_index += 1
+                        
+        total_chunks = len(dehydrated_chunks)
+        
+        # In-memory Pagination
+        start_idx = (page - 1) * size
+        end_idx = start_idx + size
+        paginated_chunks = dehydrated_chunks[start_idx:end_idx]
+        
+        return {
+            "total": total_chunks,
+            "current_page": page,
+            "size": size,
+            "chunks": paginated_chunks
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch chunks: {str(e)}")
+
 @router.delete("/parse-runs/{run_id}")
 def delete_parse_run(run_id: str, session: Session = Depends(get_session)):
     run = session.get(ParseRun, run_id)

@@ -68,7 +68,10 @@ function normalizeStepStatus(status: unknown): SnapshotStepStatus {
   return 'pending'
 }
 
+import { useEvalPlatform } from '../services/evalService'
+
 export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoStartConsumed }: ParseDrawerProps) {
+  const { useParseRunChunks } = useEvalPlatform()
   const [runningStep, setRunningStep] = useState(false)
   const [contextState, setContextState] = useState<Record<string, unknown>>({})
   const [localStepLogs, setLocalStepLogs] = useState<Record<string, StepResult>>({})
@@ -81,12 +84,15 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
   const [selectedDocQuerying, setSelectedDocQuerying] = useState(false)
   const [selectedDocChunkMap, setSelectedDocChunkMap] = useState<Record<string, unknown[]>>({})
   const [selectedDocResolveInfo, setSelectedDocResolveInfo] = useState<string>('')
+  const [resolvedKnId, setResolvedKnId] = useState<string | null>(null)
   const [overrideSpaceId, setOverrideSpaceId] = useState('')
   const [overrideKnId, setOverrideKnId] = useState('')
   const [requestBodyEdit, setRequestBodyEdit] = useState('')
   const [isEditingBody, setIsEditingBody] = useState(false)
   const [previewPayloads, setPreviewPayloads] = useState<Record<string, StepResult>>({})
   const [autoStartHandledRunId, setAutoStartHandledRunId] = useState('')
+  const [currentPage, setCurrentPage] = useState(1)
+  const pageSize = 50
 
   const detailQuery = useQuery({
     queryKey: ['parse-run-detail', runId],
@@ -97,6 +103,8 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
       return status === 'RUNNING' ? 1500 : false
     }
   })
+
+  const chunksQuery = useParseRunChunks(runId, resolvedKnId, currentPage, pageSize)
 
   const processSteps = detailQuery.data?.process_steps || []
   const persistedStepResults = detailQuery.data?.step_results || {}
@@ -494,6 +502,8 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
   const onSelectDocument = async (docName: string) => {
     setSelectedDocKey(docName)
     setSelectedDocResolveInfo('')
+    setResolvedKnId(null)
+    setCurrentPage(1)
     if (!docName) return
     let knId = fileNameKnIdMap.get(docName)
     let resolveSource = ''
@@ -530,41 +540,8 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
       setSnapshotError(`未找到文件 ${docName} 对应的 kn_id，请先执行查询解析状态`)
       return
     }
+    setResolvedKnId(knId)
     setSelectedDocResolveInfo(`文件：${docName} ｜ kn_id：${knId} ｜ 来源：${resolveSource || '未知'}`)
-    setSelectedDocQuerying(true)
-    try {
-      const res = (
-        await api.post<{
-          ok: boolean
-          step_key: string
-          context: Record<string, unknown>
-          trace?: { request?: Record<string, unknown>; response?: Record<string, unknown>; elapsed_ms?: number | null }
-          error_message?: string
-          result?: Record<string, unknown>
-        }>(`/parse-runs/${runId}/execute-step`, {
-          step_key: 'step8_fetch_chunks',
-          context: contextState,
-          overrides: { ...mergedOverrides, kn_id: knId }
-        })
-      ).data
-      const resultFileChunks = (res.result as any)?.file_chunks
-      const traceFileChunks = (res.trace as any)?.response?.body?.file_chunks
-      const chunks = (Array.isArray(resultFileChunks) ? resultFileChunks : Array.isArray(traceFileChunks) ? traceFileChunks : [])
-        .filter((item: any) => String(item?.kn_id || '') === knId)
-        .flatMap((item: any) => (Array.isArray(item?.chunks) ? item.chunks : []))
-      setSelectedDocChunkMap((prev) => ({ ...prev, [docName]: chunks }))
-      setLocalStepLogs((prev) => ({
-        ...prev,
-        step8_fetch_chunks: {
-          trace: res.trace,
-          result: res.result,
-          error_message: res.error_message
-        }
-      }))
-      setContextState(res.context || contextState)
-    } finally {
-      setSelectedDocQuerying(false)
-    }
   }
 
   return createPortal(
@@ -677,26 +654,26 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
                       )}
                     </div>
                   </div>
-                  {selectedDocQuerying ? (
+                  {chunksQuery.isLoading ? (
                     <div style={{ border: '1px dashed #cbd5e1', borderRadius: 10, padding: 16, color: '#64748b', background: '#fff' }}>
-                      正在查询该文件分块...
+                      正在从快照库中提取分块数据...
                     </div>
                   ) : !selectedDocKey ? (
                     <div style={{ border: '1px dashed #cbd5e1', borderRadius: 10, padding: 16, color: '#64748b', background: '#fff' }}>
                       请先在“当前查看”中选择文件，再查询对应分块。
                     </div>
-                  ) : selectedDocChunkCards.length === 0 ? (
+                  ) : (!chunksQuery.data?.chunks || chunksQuery.data.chunks.length === 0) ? (
                     <div style={{ border: '1px dashed #cbd5e1', borderRadius: 10, padding: 16, color: '#64748b', background: '#fff' }}>
-                      暂无分块内容。请先完成自动化解析，或切换到“链路诊断”执行步骤8。
+                      暂无分块内容。请先完成自动化解析，或确认该文件是否已成功解析。
                     </div>
                   ) : (
                     <div style={{ display: 'grid', gap: 10 }}>
-                      {selectedDocChunkCards.map((chunk) => (
-                        <div key={chunk.index} style={{ border: '1px solid #e2e8f0', borderRadius: 12, background: '#fff', overflow: 'hidden' }}>
+                      {chunksQuery.data.chunks.map((chunk) => (
+                        <div key={chunk.chunk_index} style={{ border: '1px solid #e2e8f0', borderRadius: 12, background: '#fff', overflow: 'hidden' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                            <div style={{ fontWeight: 700, color: '#0f172a' }}>Chunk #{chunk.index}</div>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>Chunk #{chunk.chunk_index}</div>
                             <div style={{ fontSize: 12, color: '#64748b' }}>
-                              {chunk.page ? `Page: ${chunk.page} ｜ ` : ''}Length: {chunk.length}
+                              Length: {chunk.length}
                             </div>
                           </div>
                           <pre style={{ margin: 0, padding: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 12, lineHeight: 1.6, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace', color: '#1f2937' }}>
@@ -704,6 +681,29 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
                           </pre>
                         </div>
                       ))}
+                      
+                      {/* Pagination Controls */}
+                      {chunksQuery.data.total > pageSize && (
+                        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, marginTop: 16, padding: '12px 0' }}>
+                          <button 
+                            className="btn btn-outline btn-sm" 
+                            disabled={currentPage <= 1}
+                            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                          >
+                            <i className="fa-solid fa-chevron-left" /> 上一页
+                          </button>
+                          <span style={{ fontSize: 13, color: '#475569' }}>
+                            第 {currentPage} 页 / 共 {Math.ceil(chunksQuery.data.total / pageSize)} 页 (共 {chunksQuery.data.total} 个片段)
+                          </span>
+                          <button 
+                            className="btn btn-outline btn-sm" 
+                            disabled={currentPage >= Math.ceil(chunksQuery.data.total / pageSize)}
+                            onClick={() => setCurrentPage(p => p + 1)}
+                          >
+                            下一页 <i className="fa-solid fa-chevron-right" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
