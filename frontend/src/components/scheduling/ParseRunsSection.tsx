@@ -70,7 +70,7 @@ export function ParseRunsSection({
       </div>
 
       <div className="panel-body">
-      <div className="asset-table-wrap table-scroll" style={{ marginTop: 16 }}>
+      <div className="asset-table-wrap table-scroll" style={{ marginTop: 0 }}>
         <table className="asset-table">
           <thead>
             <tr>

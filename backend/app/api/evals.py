@@ -24,6 +24,8 @@ class ParseExecuteStepBody(BaseModel):
     step_key: str
     context: dict = {}
     overrides: dict = {}
+    preview: bool = False
+    override_body: dict | None = None
 
 
 def build_parse_process_steps(adapter_type: str, upload_file_url: str | None, trigger_vectorize_url: str | None, parse_status_url: str | None, management_url: str | None = None, inference_url: str | None = None):
@@ -515,11 +517,14 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
     step_key = body.step_key
     context = body.context or {}
     overrides = body.overrides or {}
+    preview = body.preview
+    override_body = body.override_body
 
-    _update_parse_step(run, step_key, "running")
-    run.status = "RUNNING"
-    session.add(run)
-    session.commit()
+    if not preview:
+        _update_parse_step(run, step_key, "running")
+        run.status = "RUNNING"
+        session.add(run)
+        session.commit()
 
     try:
         if adapter_type == "internal_v1":
@@ -820,7 +825,7 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 for doc in docs:
                     if not doc.stored_path:
                         continue
-                    one = adapter.execute_diagnostic_step(step_key, merged_context, {**overrides, "probe_file_path": doc.stored_path, "upload_filename": doc.filename})
+                    one = adapter.execute_diagnostic_step(step_key, merged_context, {**overrides, "probe_file_path": doc.stored_path, "upload_filename": doc.filename}, preview=preview, override_body=override_body)
                     merged_context = one.get("context", merged_context)
                     result_obj = one.get("result") if isinstance(one.get("result"), dict) else {}
                     trace_body = ((((one.get("trace") or {}).get("response") or {}).get("body")) or {})
@@ -884,11 +889,32 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 inference_url = ((run.api_plan or {}).get("endpoints") or {}).get("inference_url")
                 chunk_urls = []
                 for kn_id in kn_ids:
-                    nodes = adapter.fetch_chunks(str(kn_id))
+                    nodes = adapter.fetch_chunks(str(kn_id), preview=preview)
                     chunk_count += len(nodes)
                     file_chunks.append({"kn_id": str(kn_id), "file_name": file_name_map.get(str(kn_id)), "chunk_count": len(nodes), "chunks": nodes})
                     if inference_url:
                         chunk_urls.append(f"{str(inference_url).rstrip('/')}/v1/kn_json/{kn_id}/content")
+                if preview:
+                    run.chunk_count = chunk_count
+                    result_payload = {"file_chunks": file_chunks}
+                    trace_payload = {
+                        "request": {
+                            "method": "GET",
+                            "url": chunk_urls[0] if len(chunk_urls) == 1 else None,
+                            "urls": chunk_urls,
+                            "kn_ids": kn_ids,
+                        },
+                        "response": {
+                            "status_code": 200,
+                            "body": {
+                                "kn_ids": kn_ids,
+                                "chunk_count": chunk_count,
+                                "file_chunks": file_chunks,
+                                "message": "Preview mode, no request sent."
+                            },
+                        },
+                    }
+                    return {"ok": True, "step_key": step_key, "context": merged_context, "trace": trace_payload, "result": result_payload}
                 run.chunk_count = chunk_count
                 _save_parse_runtime(run, {"kn_ids": kn_ids, "file_chunks": file_chunks, "context": merged_context})
                 result_payload = {"file_chunks": file_chunks}
@@ -911,7 +937,7 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
             else:
                 if step_key == "step1_create_space":
                     try:
-                        one = adapter.execute_diagnostic_step(step_key, merged_context, overrides)
+                        one = adapter.execute_diagnostic_step(step_key, merged_context, overrides, preview=preview, override_body=override_body)
                     except InternalV1AdapterError as exc:
                         msg = str(exc)
                         if "知识空间名称已存在" in msg or "名称已存在" in msg:
@@ -928,11 +954,11 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     one = None
                     while attempts < 5:
                         try:
-                            one = adapter.execute_diagnostic_step(step_key, merged_context, overrides)
+                            one = adapter.execute_diagnostic_step(step_key, merged_context, overrides, preview=preview, override_body=override_body)
                             break
                         except InternalV1AdapterError as exc:
                             attempts += 1
-                            if attempts >= 5:
+                            if attempts >= 5 or preview:
                                 raise
                             time.sleep(min(1.5 * attempts, 6))
                     if one is None:
@@ -946,7 +972,7 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     attempts = 0
                     one = None
                     while attempts < 8:
-                        one_try = adapter.execute_diagnostic_step(step_key, merged_context, overrides)
+                        one_try = adapter.execute_diagnostic_step(step_key, merged_context, overrides, preview=preview, override_body=override_body)
                         ctx_try = one_try.get("context", merged_context)
                         res_try = one_try.get("result") if isinstance(one_try.get("result"), dict) else {}
                         pages_try = res_try.get("data", {}).get("pages") or res_try.get("pages") or []
@@ -959,14 +985,14 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                         ready = all(str(item.get("resolveStatus") or "") == "解析成功" for item in matched) if matched else False
                         one = one_try
                         merged_context = ctx_try
-                        if ready:
+                        if ready or preview:
                             break
                         attempts += 1
                         time.sleep(min(1.5 * (attempts + 1), 8))
                     if one is None:
                         raise InternalV1AdapterError("步骤6未返回有效状态结果")
                 else:
-                    one = adapter.execute_diagnostic_step(step_key, merged_context, overrides)
+                    one = adapter.execute_diagnostic_step(step_key, merged_context, overrides, preview=preview, override_body=override_body)
                 merged_context = one.get("context", merged_context)
                 result_payload = one.get("result") or {}
                 trace_payload = one.get("trace") or {}
@@ -976,6 +1002,8 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                         "space_id": merged_context.get("space_id") or merged_context.get("target_space_id"),
                         "space_name": merged_context.get("space_name"),
                     }
+            if preview:
+                return {"ok": True, "step_key": step_key, "context": merged_context, "trace": trace_payload, "result": result_payload}
             _save_parse_runtime(run, {"context": merged_context, "space_id": merged_context.get("space_id") or merged_context.get("target_space_id"), "kn_ids": merged_context.get("kn_ids") if isinstance(merged_context.get("kn_ids"), list) else []})
             _save_parse_step_result(run, step_key, {"trace": trace_payload, "result": result_payload})
             _update_parse_step(run, step_key, "done")

@@ -574,8 +574,10 @@ class InternalV1Adapter:
             "uploaded_files": uploaded_files,
         }
 
-    def fetch_chunks(self, kn_id: str) -> list[dict[str, Any]]:
+    def fetch_chunks(self, kn_id: str, preview: bool = False) -> list[dict[str, Any]]:
         context = {"kn_id": kn_id, "global_token": self.config.auth_token or ""}
+        if preview:
+            return []
         resp, _, _ = self._execute_endpoint("step8_fetch_chunks", context)
         data = resp.get("data")
         return data if isinstance(data, list) else []
@@ -660,7 +662,7 @@ class InternalV1Adapter:
             if isinstance(item, dict) and bool(item.get("repeated")) and item.get("fileName")
         }
 
-    def execute_diagnostic_step(self, step_key: str, context: dict[str, Any], overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    def execute_diagnostic_step(self, step_key: str, context: dict[str, Any], overrides: dict[str, Any] | None = None, preview: bool = False, override_body: dict[str, Any] | None = None) -> dict[str, Any]:
         overrides = overrides or {}
         next_context = dict(context or {})
         next_context["global_token"] = self.config.auth_token or ""
@@ -803,7 +805,70 @@ class InternalV1Adapter:
                 },
             }
 
-        data, trace, extracted = self._execute_endpoint(step, run_context)
+        if preview:
+            endpoint = ((self.templates.get("endpoints") or {}).get(step_key) or {})
+            request_cfg = endpoint.get("request") or {}
+            base_name = endpoint.get("base", "management")
+            base_url = self.config.management_url if base_name == "management" else self.config.inference_url
+            method = str(request_cfg.get("method", "GET")).upper()
+            path = self._render_value(request_cfg.get("path", ""), run_context)
+            url = self._join_url(base_url, str(path))
+            
+            headers = self._render_value(request_cfg.get("headers") or {}, run_context)
+            global_headers_cfg = self._render_value(self.templates.get("global_headers") or {}, run_context)
+            merged_headers: dict[str, Any] = {}
+            if isinstance(global_headers_cfg, dict):
+                merged_headers.update(global_headers_cfg)
+            if isinstance(headers, dict):
+                merged_headers.update(headers)
+            
+            body = self._render_value(request_cfg.get("body") if "body" in request_cfg else None, run_context)
+            if "formData" in request_cfg:
+                 form_data = self._render_value(request_cfg.get("formData") or {}, run_context)
+                 if isinstance(form_data, dict):
+                     file_field = None
+                     file_value = None
+                     fields: dict[str, Any] = {}
+                     for k, v in form_data.items():
+                         if isinstance(v, str) and Path(v).exists() and file_field is None:
+                             file_field = k
+                             file_value = v
+                         else:
+                             fields[k] = v
+                     if file_field and file_value:
+                         body = {"fields": fields, file_field: str(run_context.get("upload_filename") or run_context.get("file_name") or Path(str(file_value)).name)}
+            
+            trace = {
+                "request": {
+                    "method": method,
+                    "url": url,
+                    "headers": self._safe_headers(self._build_headers(merged_headers if isinstance(merged_headers, dict) else {})),
+                    "body": body
+                },
+                "response": {"status_code": 200, "body": {"message": "Preview mode, no request sent."}},
+                "elapsed_ms": 0,
+            }
+            return {"step_key": step, "ok": True, "trace": trace, "context": next_context}
+            
+        if override_body is not None:
+            # We need to hack the template to use override_body for this execution
+            original_body = None
+            has_body = False
+            try:
+                if "endpoints" in self.templates and step_key in self.templates["endpoints"] and "request" in self.templates["endpoints"][step_key]:
+                    if "body" in self.templates["endpoints"][step_key]["request"]:
+                        original_body = self.templates["endpoints"][step_key]["request"]["body"]
+                        has_body = True
+                    self.templates["endpoints"][step_key]["request"]["body"] = override_body
+                data, trace, extracted = self._execute_endpoint(step, run_context)
+            finally:
+                if "endpoints" in self.templates and step_key in self.templates["endpoints"] and "request" in self.templates["endpoints"][step_key]:
+                    if has_body:
+                        self.templates["endpoints"][step_key]["request"]["body"] = original_body
+                    else:
+                        self.templates["endpoints"][step_key]["request"].pop("body", None)
+        else:
+            data, trace, extracted = self._execute_endpoint(step, run_context)
         next_context.update(extracted)
 
         if step == "step2_get_space_id":

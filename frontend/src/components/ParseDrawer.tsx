@@ -81,6 +81,9 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
   const [selectedDocResolveInfo, setSelectedDocResolveInfo] = useState<string>('')
   const [overrideSpaceId, setOverrideSpaceId] = useState('')
   const [overrideKnId, setOverrideKnId] = useState('')
+  const [requestBodyEdit, setRequestBodyEdit] = useState('')
+  const [isEditingBody, setIsEditingBody] = useState(false)
+  const [previewPayloads, setPreviewPayloads] = useState<Record<string, StepResult>>({})
 
   const detailQuery = useQuery({
     queryKey: ['parse-run-detail', runId],
@@ -241,10 +244,37 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
     }
   }, [documentOptions, selectedDocKey])
 
+  const onSelectStep = async (stepKey: string) => {
+    setSelectedStepKey(stepKey)
+    setIsEditingBody(false)
+    const log = localStepLogs[stepKey] || persistedStepResults[stepKey]
+    if (log) {
+      setRequestBodyEdit(JSON.stringify(log?.trace?.request?.body || {}, null, 2))
+    } else {
+      // Draft mode preview
+      try {
+        const mergedOverrides = {
+          ...(overrideSpaceId ? { space_id: overrideSpaceId, target_space_id: overrideSpaceId } : {}),
+          ...(overrideKnId ? { kn_id: overrideKnId } : {}),
+        }
+        const res = await api.post(`/parse-runs/${runId}/execute-step`, {
+          step_key: stepKey,
+          context: contextState,
+          overrides: mergedOverrides,
+          preview: true
+        })
+        setPreviewPayloads(prev => ({ ...prev, [stepKey]: res.data }))
+        setRequestBodyEdit(JSON.stringify(res.data?.trace?.request?.body || {}, null, 2))
+      } catch (e) {
+        console.error('Preview fetch failed', e)
+      }
+    }
+  }
+
   const selectedStepPayload = useMemo<StepResult | null>(() => {
     if (!selectedStepKey) return null
-    return localStepLogs[selectedStepKey] || persistedStepResults[selectedStepKey] || null
-  }, [selectedStepKey, localStepLogs, persistedStepResults])
+    return localStepLogs[selectedStepKey] || persistedStepResults[selectedStepKey] || previewPayloads[selectedStepKey] || null
+  }, [selectedStepKey, localStepLogs, persistedStepResults, previewPayloads])
 
   const selectedDocChunks = useMemo(() => {
     if (!selectedDocKey) return []
@@ -327,8 +357,19 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
 
   if (!open) return null
 
-  const runOneStep = async (stepKey: string) => {
+  const runOneStep = async (stepKey: string, payloadOverride?: string) => {
     setRunningStep(true)
+    let overrideBodyObj = undefined
+    if (payloadOverride) {
+      try {
+        overrideBodyObj = JSON.parse(payloadOverride)
+      } catch (e) {
+        alert('Request Body JSON 格式错误')
+        setRunningStep(false)
+        return
+      }
+    }
+
     try {
       const res = (
         await api.post<{
@@ -341,7 +382,8 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
         }>(`/parse-runs/${runId}/execute-step`, {
           step_key: stepKey,
           context: contextState,
-          overrides: mergedOverrides
+          overrides: mergedOverrides,
+          override_body: overrideBodyObj
         })
       ).data
       setLocalStepLogs((prev) => ({
@@ -514,6 +556,9 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
         <div className="run-drawer-header">
           <div style={{ fontWeight: 800 }}>分块快照诊断 - {runId}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button className="btn btn-outline btn-sm" onClick={retryAndRun} disabled={runningStep}>
+              <i className={`fa-solid ${runningStep ? 'fa-spinner fa-spin' : 'fa-rotate-right'}`} /> 重试任务
+            </button>
             <button className="btn btn-ghost btn-sm" onClick={onClose}>
               <i className="fa-solid fa-xmark" />
             </button>
@@ -541,18 +586,8 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
                       当前任务存在错误：{snapshotError || globalError?.message || failedStep?.note}
                     </div>
                   ) : null}
-                  <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                    <button className="btn btn-primary btn-sm" onClick={runAll} disabled={runningStep}>
-                      <i className={`fa-solid ${runningStep ? 'fa-spinner fa-spin' : 'fa-play'}`} />
-                      发起解析
-                    </button>
-                    <button className="btn btn-outline btn-sm" onClick={retryAndRun} disabled={runningStep}>
-                      <i className={`fa-solid ${runningStep ? 'fa-spinner fa-spin' : 'fa-rotate-right'}`} />
-                      重试任务
-                    </button>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10, marginBottom: 12 }}>
-                    {stageCards.map((stage) => {
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 0, marginBottom: 16, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10, padding: '12px 24px', overflowX: 'auto' }}>
+                    {stageCards.map((stage, index) => {
                       const color =
                         stage.status === 'failed'
                           ? '#ef4444'
@@ -561,52 +596,69 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
                             : stage.status === 'running'
                               ? '#3b82f6'
                               : '#94a3b8'
-                      const statusText =
-                        stage.status === 'failed'
-                          ? '失败'
-                          : stage.status === 'done'
-                            ? '已完成'
-                            : stage.status === 'running'
-                              ? '进行中'
-                              : '未开始'
+                      const isLast = index === stageCards.length - 1
                       return (
-                        <div key={stage.key} style={{ border: '1px solid #e2e8f0', borderRadius: 10, background: '#fff', padding: 10 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>{stage.title}</div>
-                            <span style={{ fontSize: 11, color }}>{statusText}</span>
+                        <div key={stage.key} style={{ display: 'flex', alignItems: 'center', flex: isLast ? '0 0 auto' : 1 }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 80 }}>
+                            <div style={{ width: 24, height: 24, borderRadius: '50%', background: stage.status === 'failed' ? '#fee2e2' : stage.status === 'done' ? '#d1fae5' : stage.status === 'running' ? '#dbeafe' : '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>
+                              {stage.status === 'failed' ? <i className="fa-solid fa-xmark" style={{ fontSize: 12 }} /> : stage.status === 'done' ? <i className="fa-solid fa-check" style={{ fontSize: 12 }} /> : stage.status === 'running' ? <i className="fa-solid fa-spinner fa-spin" style={{ fontSize: 12 }} /> : <i className="fa-solid fa-circle" style={{ fontSize: 6 }} />}
+                            </div>
+                            <div style={{ fontSize: 12, fontWeight: 600, color: '#334155', whiteSpace: 'nowrap' }}>{stage.title}</div>
+                            {stage.status === 'failed' ? (
+                              <button className="btn btn-ghost btn-sm" style={{ fontSize: 11, color: '#ef4444', padding: '0 4px', height: 'auto', minHeight: 0 }} onClick={() => setActiveTab('debugger')}>
+                                ⚠️ 查看报错 ➔
+                              </button>
+                            ) : null}
                           </div>
-                          <div style={{ marginTop: 4, fontSize: 12, color: '#64748b' }}>步骤进度：{stage.progressText}</div>
-                          {stage.error ? <div style={{ marginTop: 4, fontSize: 12, color: '#b91c1c' }}>{stage.error}</div> : null}
+                          {!isLast && (
+                            <div style={{ flex: 1, height: 2, background: stage.status === 'done' ? '#10b981' : '#e2e8f0', margin: '0 12px', minWidth: 30, transform: 'translateY(-10px)' }} />
+                          )}
                         </div>
                       )
                     })}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, marginBottom: 12 }}>
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, background: '#fff', padding: 10 }}>
-                      <div style={{ color: '#64748b', fontSize: 12 }}>成功解析文档</div>
-                      <div style={{ fontWeight: 800, color: '#0f172a', marginTop: 4 }}>{parsedDocSuccessCount}/{totalDocs || 0}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 12, background: '#f1f5f9', padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                    <div style={{ display: 'flex', gap: 16, fontSize: 13 }}>
+                      <div><span style={{ color: '#64748b' }}>成功解析文档：</span><span style={{ fontWeight: 600, color: '#0f172a' }}>{parsedDocSuccessCount}/{totalDocs || 0}</span></div>
+                      <div><span style={{ color: '#64748b' }}>总生成块数：</span><span style={{ fontWeight: 600, color: '#0f172a' }}>{totalChunkCount}</span></div>
                     </div>
-                    <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, background: '#fff', padding: 10 }}>
-                      <div style={{ color: '#64748b', fontSize: 12 }}>总生成块数</div>
-                      <div style={{ fontWeight: 800, color: '#0f172a', marginTop: 4 }}>{totalChunkCount}</div>
+                    <div style={{ width: 1, height: 16, background: '#cbd5e1' }} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <div style={{ fontSize: 13, color: '#64748b', whiteSpace: 'nowrap' }}>当前查看：</div>
+                      <div style={{ position: 'relative', width: '100%', maxWidth: 320 }}>
+                        <select
+                          style={{
+                            width: '100%',
+                            appearance: 'none',
+                            background: '#fff',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 6,
+                            padding: '6px 32px 6px 12px',
+                            fontSize: 13,
+                            color: '#334155',
+                            cursor: 'pointer',
+                            outline: 'none',
+                            boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                          }}
+                          value={selectedDocKey}
+                          onChange={(e) => onSelectDocument(e.target.value)}
+                        >
+                          <option value="">请选择文档...</option>
+                          {documentOptions.map((doc) => (
+                            <option key={doc.key} value={doc.key}>
+                              📄 {doc.name}
+                            </option>
+                          ))}
+                        </select>
+                        <i className="fa-solid fa-chevron-down" style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', fontSize: 12, color: '#94a3b8', pointerEvents: 'none' }} />
+                      </div>
+                      {selectedDocResolveInfo && (
+                        <div style={{ fontSize: 11, color: '#94a3b8', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={selectedDocResolveInfo}>
+                          {selectedDocResolveInfo}
+                        </div>
+                      )}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                    <div style={{ fontSize: 12, color: '#64748b' }}>当前查看</div>
-                    <select className="form-select" style={{ maxWidth: 320 }} value={selectedDocKey} onChange={(e) => onSelectDocument(e.target.value)}>
-                      <option value="">请选择文件</option>
-                      {documentOptions.map((doc) => (
-                        <option key={doc.key} value={doc.key}>
-                          📄 {doc.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {selectedDocResolveInfo ? (
-                    <div style={{ marginTop: -4, marginBottom: 10, fontSize: 12, color: '#64748b' }}>
-                      映射信息：{selectedDocResolveInfo}
-                    </div>
-                  ) : null}
                   {selectedDocQuerying ? (
                     <div style={{ border: '1px dashed #cbd5e1', borderRadius: 10, padding: 16, color: '#64748b', background: '#fff' }}>
                       正在查询该文件分块...
@@ -659,11 +711,11 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
                         return (
                           <div key={step.key} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 10 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                              <button className="btn btn-ghost btn-sm" style={{ color: selectedStepKey === step.key ? '#2563eb' : '#334155' }} onClick={() => setSelectedStepKey(step.key)}>
+                              <button className="btn btn-ghost btn-sm" style={{ color: selectedStepKey === step.key ? '#2563eb' : '#334155' }} onClick={() => onSelectStep(step.key)}>
                                 <i className="fa-solid fa-circle" style={{ fontSize: 8, color: statusColor }} />
                                 {step.title}
                               </button>
-                              <button className="btn btn-outline btn-sm" onClick={() => runOneStep(step.key)} disabled={runningStep}>
+                              <button className="btn btn-outline btn-sm" onClick={() => runOneStep(step.key, isEditingBody ? requestBodyEdit : undefined)} disabled={runningStep}>
                                 <i className={`fa-solid ${runningStep ? 'fa-spinner fa-spin' : 'fa-play'}`} />
                                 运行
                               </button>
@@ -676,11 +728,34 @@ export function ParseDrawer({ open, onClose, runId }: ParseDrawerProps) {
                     </div>
                   </div>
                   <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden', display: 'grid', gridTemplateRows: '1fr 1fr' }}>
-                    <div style={{ borderBottom: '1px solid #e2e8f0', padding: 12, overflow: 'auto', background: '#0b1220', color: '#dbeafe' }}>
-                      <div style={{ fontWeight: 700, marginBottom: 8 }}>Request</div>
-                      <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 12, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
-                        {JSON.stringify(selectedStepPayload?.trace?.request || {}, null, 2)}
-                      </pre>
+                    <div style={{ borderBottom: '1px solid #e2e8f0', padding: 0, overflow: 'hidden', background: '#0b1220', color: '#dbeafe', display: 'flex', flexDirection: 'column' }}>
+                      <div style={{ fontWeight: 700, padding: '12px 12px 8px 12px', flexShrink: 0 }}>Request</div>
+                      <div style={{ padding: '0 12px 12px 12px', flex: 1, display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ fontSize: 12, marginBottom: 8, color: '#94a3b8', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }}>
+                          {selectedStepPayload?.trace?.request?.method || 'GET'} {selectedStepPayload?.trace?.request?.url || 'URL_NOT_READY'}
+                        </div>
+                        <textarea
+                          style={{
+                            width: '100%',
+                            flex: 1,
+                            background: 'transparent',
+                            color: '#dbeafe',
+                            border: '1px solid #1e293b',
+                            borderRadius: 6,
+                            padding: 8,
+                            fontSize: 12,
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                            resize: 'none',
+                            outline: 'none',
+                          }}
+                          value={isEditingBody ? requestBodyEdit : (selectedStepPayload?.trace?.request?.body ? JSON.stringify(selectedStepPayload.trace.request.body, null, 2) : '')}
+                          onChange={(e) => {
+                            setIsEditingBody(true)
+                            setRequestBodyEdit(e.target.value)
+                          }}
+                          spellCheck={false}
+                        />
+                      </div>
                     </div>
                     <div style={{ padding: 12, overflow: 'auto', background: '#111827', color: '#d1fae5' }}>
                       <div style={{ fontWeight: 700, marginBottom: 8, color: (selectedStepPayload?.error_message || globalError) ? '#fecaca' : '#86efac' }}>
