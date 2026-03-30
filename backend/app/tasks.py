@@ -82,23 +82,30 @@ def _parse_step_index(process_steps: list[dict], key: str) -> int:
 
 
 def _set_parse_step(run: ParseRun, key: str, status: str, note: str | None = None):
-    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-    process_steps = api_plan.get("process_steps") if isinstance(api_plan.get("process_steps"), list) else []
-    idx = _parse_step_index(process_steps, key)
-    if idx >= 0:
-        process_steps[idx]["status"] = status
-        if note is not None:
-            process_steps[idx]["note"] = note
-    api_plan["process_steps"] = process_steps
+    from sqlalchemy.orm.attributes import flag_modified
+    api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+    process_steps = list(api_plan.get("process_steps")) if isinstance(api_plan.get("process_steps"), list) else []
+    new_steps = []
+    for step in process_steps:
+        step_copy = dict(step)
+        if step_copy.get("key") == key:
+            step_copy["status"] = status
+            if note is not None:
+                step_copy["note"] = note
+        new_steps.append(step_copy)
+    api_plan["process_steps"] = new_steps
     run.api_plan = api_plan
+    flag_modified(run, "api_plan")
 
 
 def _set_parse_step_result(run: ParseRun, key: str, payload: dict):
-    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-    step_results = api_plan.get("step_results") if isinstance(api_plan.get("step_results"), dict) else {}
+    from sqlalchemy.orm.attributes import flag_modified
+    api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+    step_results = dict(api_plan.get("step_results")) if isinstance(api_plan.get("step_results"), dict) else {}
     step_results[key] = payload
     api_plan["step_results"] = step_results
     run.api_plan = api_plan
+    flag_modified(run, "api_plan")
 
 
 def _mark_parse_step_failed(run: ParseRun, key: str, message: str, trace: dict | None = None):
@@ -298,7 +305,15 @@ def run_parse_pipeline(self, parse_run_id: str):
                 kn_ids = context.get("kn_ids") if isinstance(context.get("kn_ids"), list) else []
                 chunk_count = 0
                 file_chunks: list[dict] = []
-                pages = (((step6.get("result") or {}).get("pages")) or []) if isinstance(step6.get("result"), dict) else []
+                pages = ((step6.get("result") or {}).get("data", {}).get("pages") or (step6.get("result") or {}).get("pages") or []) if isinstance(step6.get("result"), dict) else []
+                if not pages:
+                    step6_trace_body = (((step6.get("trace") or {}).get("response") or {}).get("body")) or {}
+                    if isinstance(step6_trace_body, dict):
+                        data_part = step6_trace_body.get("data")
+                        if isinstance(data_part, dict) and isinstance(data_part.get("pages"), list):
+                            pages = data_part.get("pages") or []
+                        elif isinstance(step6_trace_body.get("pages"), list):
+                            pages = step6_trace_body.get("pages") or []
                 file_name_map = {str(item.get("id")): item.get("name") for item in pages if isinstance(item, dict)}
                 for kn_id in kn_ids:
                     try:
@@ -322,11 +337,13 @@ def run_parse_pipeline(self, parse_run_id: str):
                 _set_parse_step_result(run, "step8_fetch_chunks", {"file_chunks": file_chunks})
                 session.add(run); session.commit()
 
-                api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-                runtime = api_plan.get("runtime") if isinstance(api_plan.get("runtime"), dict) else {}
+                from sqlalchemy.orm.attributes import flag_modified
+                api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+                runtime = dict(api_plan.get("runtime")) if isinstance(api_plan.get("runtime"), dict) else {}
                 runtime.update({"space_id": context.get("target_space_id") or context.get("space_id"), "kn_ids": kn_ids, "file_chunks": file_chunks})
                 api_plan["runtime"] = runtime
                 run.api_plan = api_plan
+                flag_modified(run, "api_plan")
             else:
                 upload_file_api = resolve_target_capability(target, "ingestion", "upload_file", required=True)
                 trigger_vectorize_api = resolve_target_capability(target, "ingestion", "trigger_vectorize", required=False)
@@ -358,14 +375,18 @@ def run_parse_pipeline(self, parse_run_id: str):
             run.status = "COMPLETED"
         except Exception as exc:
             run.status = "FAILED"
-            api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
+            from sqlalchemy.orm.attributes import flag_modified
+            api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
             api_plan["error"] = {"message": str(exc), "type": exc.__class__.__name__}
-            process_steps = api_plan.get("process_steps") if isinstance(api_plan.get("process_steps"), list) else []
+            process_steps = list(api_plan.get("process_steps")) if isinstance(api_plan.get("process_steps"), list) else []
             if process_steps and not any(step.get("status") in {"failed", "running", "done"} for step in process_steps if isinstance(step, dict)):
-                process_steps[0]["status"] = "failed"
-                process_steps[0]["note"] = str(exc)
+                step0 = dict(process_steps[0])
+                step0["status"] = "failed"
+                step0["note"] = str(exc)
+                process_steps[0] = step0
                 api_plan["process_steps"] = process_steps
             run.api_plan = api_plan
+            flag_modified(run, "api_plan")
         finally:
             run.duration = int(max(0, time.perf_counter() - started))
             session.add(run)

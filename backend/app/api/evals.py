@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 from typing import List
 from sqlalchemy import func, delete as sa_delete
+from sqlalchemy.orm.attributes import flag_modified
 from pathlib import Path
 from urllib import request
 import json
@@ -47,31 +48,56 @@ def build_parse_process_steps(adapter_type: str, upload_file_url: str | None, tr
 
 
 def _update_parse_step(run: ParseRun, step_key: str, status: str, note: str | None = None):
-    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-    steps = api_plan.get("process_steps") if isinstance(api_plan.get("process_steps"), list) else []
+    api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+    steps = list(api_plan.get("process_steps")) if isinstance(api_plan.get("process_steps"), list) else []
+    matched = False
+    new_steps = []
     for step in steps:
-        if isinstance(step, dict) and step.get("key") == step_key:
-            step["status"] = status
-            if note is not None:
-                step["note"] = note
-    api_plan["process_steps"] = steps
+        if isinstance(step, dict):
+            step_copy = dict(step)
+            if step_copy.get("key") == step_key:
+                matched = True
+                step_copy["status"] = status
+                if note is not None:
+                    step_copy["note"] = note
+            new_steps.append(step_copy)
+    if not matched:
+        appended = {"key": step_key, "title": step_key, "status": status}
+        if note is not None:
+            appended["note"] = note
+        new_steps.append(appended)
+    api_plan["process_steps"] = new_steps
     run.api_plan = api_plan
-
+    flag_modified(run, "api_plan")
 
 def _save_parse_step_result(run: ParseRun, step_key: str, payload: dict):
-    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-    step_results = api_plan.get("step_results") if isinstance(api_plan.get("step_results"), dict) else {}
+    api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+    step_results = dict(api_plan.get("step_results")) if isinstance(api_plan.get("step_results"), dict) else {}
     step_results[step_key] = payload
     api_plan["step_results"] = step_results
     run.api_plan = api_plan
-
+    flag_modified(run, "api_plan")
 
 def _save_parse_runtime(run: ParseRun, runtime_updates: dict):
-    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-    runtime = api_plan.get("runtime") if isinstance(api_plan.get("runtime"), dict) else {}
+    api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+    runtime = dict(api_plan.get("runtime")) if isinstance(api_plan.get("runtime"), dict) else {}
     runtime.update(runtime_updates)
     api_plan["runtime"] = runtime
     run.api_plan = api_plan
+    flag_modified(run, "api_plan")
+
+
+def _refresh_parse_run_status(run: ParseRun):
+    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
+    steps = api_plan.get("process_steps") if isinstance(api_plan.get("process_steps"), list) else []
+    statuses = [str(step.get("status") or "").lower() for step in steps if isinstance(step, dict)]
+    if any(status == "failed" for status in statuses):
+        run.status = "FAILED"
+        return
+    if statuses and all(status == "done" for status in statuses):
+        run.status = "COMPLETED"
+        return
+    run.status = "RUNNING"
 
 
 def _upload_file(url: str, file_path: Path, *, token: str | None = None, file_field: str = "file", extra_fields: dict[str, str] | None = None) -> dict:
@@ -437,12 +463,12 @@ def delete_parse_run(run_id: str, session: Session = Depends(get_session)):
 
 
 @router.post("/parse-runs/{run_id}/retry")
-def retry_parse_run(run_id: str, session: Session = Depends(get_session)):
+def retry_parse_run(run_id: str, background: bool = True, session: Session = Depends(get_session)):
     run = session.get(ParseRun, run_id)
     if not run:
         raise HTTPException(status_code=404, detail="parse run not found")
-    api_plan = run.api_plan if isinstance(run.api_plan, dict) else {}
-    process_steps = api_plan.get("process_steps") if isinstance(api_plan.get("process_steps"), list) else []
+    api_plan = dict(run.api_plan) if isinstance(run.api_plan, dict) else {}
+    process_steps = list(api_plan.get("process_steps")) if isinstance(api_plan.get("process_steps"), list) else []
     reset_steps = []
     for step in process_steps:
         if not isinstance(step, dict):
@@ -462,10 +488,16 @@ def retry_parse_run(run_id: str, session: Session = Depends(get_session)):
     run.chunk_count = 0
     run.duration = 0
     run.api_plan = api_plan
+    flag_modified(run, "api_plan")
     session.add(run)
     session.commit()
-    task = run_parse_pipeline.delay(run.id)
-    return {"ok": True, "task_id": task.id, "run_id": run.id}
+    
+    task_id = None
+    if background:
+        task = run_parse_pipeline.delay(run.id)
+        task_id = task.id
+        
+    return {"ok": True, "task_id": task_id, "run_id": run.id}
 
 
 @router.post("/parse-runs/{run_id}/execute-step")
@@ -718,7 +750,9 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 if not isinstance(merged_context.get("publish_ids"), list) or len(merged_context.get("publish_ids") or []) == 0:
                     step6_cached = ((run.api_plan or {}).get("step_results") or {}).get("step6_poll_file_list") or {}
                     step6_result = step6_cached.get("result") if isinstance(step6_cached.get("result"), dict) else {}
-                    pages = step6_result.get("pages") if isinstance(step6_result.get("pages"), list) else []
+                    pages = step6_result.get("data", {}).get("pages") or step6_result.get("pages") or []
+                    if not isinstance(pages, list):
+                        pages = []
                     if not pages and isinstance(((step6_cached.get("trace") or {}).get("response") or {}).get("body"), dict):
                         body_data = (((step6_cached.get("trace") or {}).get("response") or {}).get("body") or {}).get("data") or {}
                         pages = body_data.get("pages") if isinstance(body_data.get("pages"), list) else []
@@ -816,7 +850,18 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 }
             elif step_key == "step8_fetch_chunks":
                 step6 = ((run.api_plan or {}).get("step_results") or {}).get("step6_poll_file_list") or {}
-                pages = ((step6.get("result") or {}).get("pages") or []) if isinstance(step6.get("result"), dict) else []
+                step6_result = step6.get("result") if isinstance(step6.get("result"), dict) else {}
+                pages = step6_result.get("data", {}).get("pages") or step6_result.get("pages") or []
+                if not isinstance(pages, list):
+                    pages = []
+                if not pages:
+                    trace_body = (((step6.get("trace") or {}).get("response") or {}).get("body")) or {}
+                    if isinstance(trace_body, dict):
+                        data_part = trace_body.get("data")
+                        if isinstance(data_part, dict) and isinstance(data_part.get("pages"), list):
+                            pages = data_part.get("pages") or []
+                        elif isinstance(trace_body.get("pages"), list):
+                            pages = trace_body.get("pages") or []
                 file_name_map = {str(item.get("id")): item.get("name") for item in pages if isinstance(item, dict)}
                 target_names = {
                     str(item.get("fileName"))
@@ -903,7 +948,10 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                     while attempts < 8:
                         one_try = adapter.execute_diagnostic_step(step_key, merged_context, overrides)
                         ctx_try = one_try.get("context", merged_context)
-                        pages_try = ((one_try.get("result") or {}).get("pages") or []) if isinstance(one_try.get("result"), dict) else []
+                        res_try = one_try.get("result") if isinstance(one_try.get("result"), dict) else {}
+                        pages_try = res_try.get("data", {}).get("pages") or res_try.get("pages") or []
+                        if not isinstance(pages_try, list):
+                            pages_try = []
                         matched = [
                             item for item in pages_try
                             if isinstance(item, dict) and (not target_names or str(item.get("name") or "") in target_names)
@@ -931,6 +979,7 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
             _save_parse_runtime(run, {"context": merged_context, "space_id": merged_context.get("space_id") or merged_context.get("target_space_id"), "kn_ids": merged_context.get("kn_ids") if isinstance(merged_context.get("kn_ids"), list) else []})
             _save_parse_step_result(run, step_key, {"trace": trace_payload, "result": result_payload})
             _update_parse_step(run, step_key, "done")
+            _refresh_parse_run_status(run)
             session.add(run)
             session.commit()
             return {"ok": True, "step_key": step_key, "context": merged_context, "trace": trace_payload, "result": result_payload}
@@ -955,20 +1004,21 @@ def execute_parse_step(run_id: str, body: ParseExecuteStepBody, session: Session
                 trace_payload = {"request": {"method": "POST", "url": parse_status_api.get("url"), "body": {}}, "response": {"status_code": 200, "body": payload}}
             _save_parse_step_result(run, step_key, {"trace": trace_payload, "result": payload})
             _update_parse_step(run, step_key, "done")
+            _refresh_parse_run_status(run)
             session.add(run)
             session.commit()
             return {"ok": True, "step_key": step_key, "context": context, "trace": trace_payload, "result": payload}
     except InternalV1AdapterError as exc:
         _update_parse_step(run, step_key, "failed", note=str(exc))
         _save_parse_step_result(run, step_key, {"error_message": str(exc), "trace": getattr(exc, "trace", None)})
-        run.status = "FAILED"
+        _refresh_parse_run_status(run)
         session.add(run)
         session.commit()
         return {"ok": False, "step_key": step_key, "error_message": str(exc), "context": context, "trace": getattr(exc, "trace", None)}
     except Exception as exc:
         _update_parse_step(run, step_key, "failed", note=str(exc))
         _save_parse_step_result(run, step_key, {"error_message": str(exc)})
-        run.status = "FAILED"
+        _refresh_parse_run_status(run)
         session.add(run)
         session.commit()
         return {"ok": False, "step_key": step_key, "error_message": str(exc), "context": context}
