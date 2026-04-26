@@ -4,8 +4,6 @@ import { SearchInput } from '../shared/SearchInput'
 type SandboxManagementSectionProps = {
   sandboxes: any[]
   filteredSandboxes: any[]
-  targetNameMap: Record<string, string>
-  suiteNameMap: Record<string, string>
   sandboxSearchText: string
   sandboxStatusFilter: string
   setSandboxSearchText: (value: string) => void
@@ -20,8 +18,6 @@ type SandboxManagementSectionProps = {
 export function SandboxManagementSection({
   sandboxes,
   filteredSandboxes,
-  targetNameMap,
-  suiteNameMap,
   sandboxSearchText,
   sandboxStatusFilter,
   setSandboxSearchText,

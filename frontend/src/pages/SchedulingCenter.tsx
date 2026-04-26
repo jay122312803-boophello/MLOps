@@ -178,8 +178,6 @@ export function SchedulingCenter({
         <SandboxManagementSection
           sandboxes={sandboxes}
           filteredSandboxes={filteredSandboxes}
-          targetNameMap={targetNameMap}
-          suiteNameMap={suiteNameMap}
           sandboxSearchText={sandboxSearchText}
           sandboxStatusFilter={sandboxStatusFilter}
           setSandboxSearchText={setSandboxSearchText}

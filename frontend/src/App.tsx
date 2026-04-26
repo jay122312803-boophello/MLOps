@@ -36,7 +36,6 @@ function App() {
     deleteSandbox,
     createParseRun,
     deleteParseRun,
-    retryParseRun,
     sandboxesQuery,
     parseRunsQuery,
     useSuiteQas,

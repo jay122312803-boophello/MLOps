@@ -12,6 +12,7 @@ type UiSelectProps = {
   placeholder?: string
   className?: string
   menuClassName?: string
+  disabled?: boolean
 }
 
 export function UiSelect({
@@ -20,7 +21,8 @@ export function UiSelect({
   onChange,
   placeholder = '请选择',
   className = '',
-  menuClassName = ''
+  menuClassName = '',
+  disabled = false
 }: UiSelectProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
@@ -41,8 +43,8 @@ export function UiSelect({
   }, [options, value])
 
   return (
-    <div ref={rootRef} className={`ui-select ${open ? 'open' : ''} ${className}`}>
-      <button type="button" className="ui-select-trigger" onClick={() => setOpen((v) => !v)}>
+    <div ref={rootRef} className={`ui-select ${open ? 'open' : ''} ${disabled ? 'disabled' : ''} ${className}`}>
+      <button type="button" className="ui-select-trigger" onClick={() => !disabled && setOpen((v) => !v)} disabled={disabled}>
         <span className={`ui-select-label ${selectedLabel ? '' : 'placeholder'}`}>{selectedLabel || placeholder}</span>
         <i className="fa-solid fa-chevron-down" />
       </button>

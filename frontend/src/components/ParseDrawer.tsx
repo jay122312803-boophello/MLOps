@@ -28,37 +28,8 @@ type ParseChunkFile = {
 
 type SnapshotStepStatus = 'pending' | 'running' | 'done' | 'failed'
 
-const CHUNK_TEXT_FIELDS = ['text', 'content', 'chunk', 'nodeText', 'value']
-const CHUNK_PAGE_FIELDS = ['page', 'pageNo', 'page_num', 'pageIndex', 'source_page']
 
-function extractChunkText(item: unknown): string {
-  if (typeof item === 'string') return item
-  if (!item || typeof item !== 'object') return ''
-  const obj = item as Record<string, unknown>
-  for (const key of CHUNK_TEXT_FIELDS) {
-    const value = obj[key]
-    if (typeof value === 'string' && value.trim()) return value
-  }
-  if (Array.isArray(obj.paragraphs)) {
-    const text = obj.paragraphs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).join('\n')
-    if (text) return text
-  }
-  try {
-    return JSON.stringify(item, null, 2)
-  } catch {
-    return String(item)
-  }
-}
 
-function extractChunkPage(item: unknown): string | null {
-  if (!item || typeof item !== 'object') return null
-  const obj = item as Record<string, unknown>
-  for (const key of CHUNK_PAGE_FIELDS) {
-    const value = obj[key]
-    if (value !== undefined && value !== null && String(value).trim()) return String(value)
-  }
-  return null
-}
 
 function normalizeStepStatus(status: unknown): SnapshotStepStatus {
   const value = String(status || '').toLowerCase()
@@ -81,8 +52,6 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
   const [selectedStepKey, setSelectedStepKey] = useState<string>('')
   const [activeTab, setActiveTab] = useState<'snapshot' | 'debugger'>('snapshot')
   const [selectedDocKey, setSelectedDocKey] = useState('')
-  const [selectedDocQuerying, setSelectedDocQuerying] = useState(false)
-  const [selectedDocChunkMap, setSelectedDocChunkMap] = useState<Record<string, unknown[]>>({})
   const [selectedDocResolveInfo, setSelectedDocResolveInfo] = useState<string>('')
   const [resolvedKnId, setResolvedKnId] = useState<string | null>(null)
   const [overrideSpaceId, setOverrideSpaceId] = useState('')
@@ -287,23 +256,7 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
     return localStepLogs[selectedStepKey] || persistedStepResults[selectedStepKey] || previewPayloads[selectedStepKey] || null
   }, [selectedStepKey, localStepLogs, persistedStepResults, previewPayloads])
 
-  const selectedDocChunks = useMemo(() => {
-    if (!selectedDocKey) return []
-    if (Array.isArray(selectedDocChunkMap[selectedDocKey])) return selectedDocChunkMap[selectedDocKey]
-    return docChunkMap.get(selectedDocKey) || []
-  }, [docChunkMap, selectedDocKey, selectedDocChunkMap])
-  const selectedDocChunkCards = useMemo(() => {
-    return selectedDocChunks.map((chunk, index) => {
-      const text = extractChunkText(chunk)
-      const page = extractChunkPage(chunk)
-      return {
-        index: index + 1,
-        text,
-        page,
-        length: text.length
-      }
-    })
-  }, [selectedDocChunks])
+
   const totalChunkCount = useMemo(() => {
     if (typeof detailQuery.data?.chunk_count === 'number' && detailQuery.data.chunk_count > 0) return detailQuery.data.chunk_count
     return fileChunks.reduce((sum, item) => sum + (Array.isArray(item.chunks) ? item.chunks.length : Number(item.chunk_count || 0)), 0)
@@ -470,7 +423,6 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
       setLocalStepLogs({})
       setSnapshotStepState({})
       setSnapshotError(null)
-      setSelectedDocChunkMap({})
       setContextState({})
       setSelectedStepKey('')
       const refreshed = (await api.get<any>(`/parse-runs/${runId}`)).data
@@ -530,7 +482,6 @@ export function ParseDrawer({ open, onClose, runId, autoStart = false, onAutoSta
     if (!knId) {
       const knownChunks = docChunkMap.get(docName)
       if (Array.isArray(knownChunks) && knownChunks.length > 0) {
-        setSelectedDocChunkMap((prev) => ({ ...prev, [docName]: knownChunks }))
         setSelectedDocResolveInfo(`文件：${docName} ｜ 使用本地已缓存分块(${knownChunks.length}条)`)
         return
       }

@@ -1,24 +1,22 @@
 name: mlops
 
 # ────────────────────────────────────────────────────────────
-# MLOps 独立部署的服务
+# MLOps RAG Eval Platform - Docker Compose
 #
-# PostgreSQL / Redis / MinIO 已复用 metalm-base-* 共享容器
-# 隔离方式：
-#   PG   → 独立数据库 mlops_eval_db（启动时自动 CREATE DATABASE）
-#   Redis → DB 12/13（其他项目使用 DB 0-3）
-#   MinIO → 独立 bucket mlops-eval（启动时自动创建）
+# 复用 metalm-base-* 共享容器：
+#   PG    → metalm-base-pg       :23012  │ 独立数据库 mlops_eval_db
+#   Redis → metalm-base-redis    :23013  │ DB 12/13
+#   MinIO → metalm-base-minio-sse:23016  │ bucket mlops-eval
 #
-# 仅 MongoDB 需要独立部署（基础设施中无此服务）
+# 本文件仅部署：MongoDB + Backend + Celery + Frontend
 # ────────────────────────────────────────────────────────────
 
 services:
-  # ── MongoDB ─────────────────────────────────────────────
+  # ── MongoDB（基础设施中无此服务，独立部署）──────────────────
   mlops-mongodb:
-    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/arm64v8/mongo:5.0.18-linuxarm64
+    image: mongo:5.0
     container_name: mlops-mongodb
     restart: always
-    privileged: true
     networks:
       - metalm-base-net
     environment:
@@ -28,6 +26,71 @@ services:
       - ./mongodb/volumes/data:/data/db
     ports:
       - "27017:27017"
+
+  # ── Backend (FastAPI + Uvicorn) ─────────────────────────
+  mlops-backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: mlops-backend:latest
+    container_name: mlops-backend
+    restart: always
+    networks:
+      - metalm-base-net
+    depends_on:
+      - mlops-mongodb
+    env_file:
+      - ../backend/.env
+    environment:
+      # 容器内通过 Docker DNS 访问共享基础设施
+      MLOPS_PG_HOST: metalm-base-pg
+      MLOPS_PG_PORT: "5432"
+      MLOPS_REDIS_HOST: metalm-base-redis
+      MLOPS_REDIS_PORT: "6379"
+      MLOPS_MINIO_ENDPOINT: metalm-base-minio-sse:9000
+      MLOPS_MONGO_HOST: mlops-mongodb
+      MLOPS_MONGO_PORT: "27017"
+    ports:
+      - "23000:8000"
+
+  # ── Celery Worker ───────────────────────────────────────
+  mlops-celery:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: mlops-backend:latest
+    container_name: mlops-celery
+    restart: always
+    networks:
+      - metalm-base-net
+    depends_on:
+      - mlops-backend
+    env_file:
+      - ../backend/.env
+    environment:
+      MLOPS_PG_HOST: metalm-base-pg
+      MLOPS_PG_PORT: "5432"
+      MLOPS_REDIS_HOST: metalm-base-redis
+      MLOPS_REDIS_PORT: "6379"
+      MLOPS_MINIO_ENDPOINT: metalm-base-minio-sse:9000
+      MLOPS_MONGO_HOST: mlops-mongodb
+      MLOPS_MONGO_PORT: "27017"
+    command: ["celery", "-A", "app.core.celery_app:celery_app", "worker", "--loglevel=info"]
+
+  # ── Frontend (Nginx + Vite Build) ──────────────────────
+  mlops-frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    image: mlops-frontend:latest
+    container_name: mlops-frontend
+    restart: always
+    networks:
+      - metalm-base-net
+    depends_on:
+      - mlops-backend
+    ports:
+      - "23088:80"
 
 networks:
   metalm-base-net:
