@@ -17,7 +17,16 @@ MLOps 平台是一个用于大语言模型 RAG（检索增强生成）系统的�
 ### 1. 确保基础网络与容器可用
 在启动本平台前，请确保宿主机上已成功部署 `metalm-base-*` 容器，并存在 `metalm-base-net` Docker 网络。
 
-### 2. 一键启动
+### 2. 初始化环境变量
+首次部署时，需要从配置模板复制生成真正的 `.env` 文件：
+
+```bash
+cd backend
+cp .env.example .env
+cd ..
+```
+
+### 3. 一键启动
 本项目所有的核心服务（包括 MongoDB、Backend、Celery Worker 和 Frontend）已经整合在一个 Docker Compose 文件中，并配置好所有的跨容器域名解析与端口映射。
 
 ```bash
@@ -28,7 +37,7 @@ cd docker
 docker compose up -d --build
 ```
 
-### 3. 访问服务
+### 4. 访问服务
 服务启动后，可以通过以下端口访问系统：
 
 - **Frontend (Web 界面)**: [http://localhost:23088](http://localhost:23088)
