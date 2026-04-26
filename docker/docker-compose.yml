@@ -1,0 +1,34 @@
+name: mlops
+
+# ────────────────────────────────────────────────────────────
+# MLOps 独立部署的服务
+#
+# PostgreSQL / Redis / MinIO 已复用 metalm-base-* 共享容器
+# 隔离方式：
+#   PG   → 独立数据库 mlops_eval_db（启动时自动 CREATE DATABASE）
+#   Redis → DB 12/13（其他项目使用 DB 0-3）
+#   MinIO → 独立 bucket mlops-eval（启动时自动创建）
+#
+# 仅 MongoDB 需要独立部署（基础设施中无此服务）
+# ────────────────────────────────────────────────────────────
+
+services:
+  # ── MongoDB ─────────────────────────────────────────────
+  mlops-mongodb:
+    image: swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/arm64v8/mongo:5.0.18-linuxarm64
+    container_name: mlops-mongodb
+    restart: always
+    privileged: true
+    networks:
+      - metalm-base-net
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: metalm2024
+    volumes:
+      - ./mongodb/volumes/data:/data/db
+    ports:
+      - "27017:27017"
+
+networks:
+  metalm-base-net:
+    external: true

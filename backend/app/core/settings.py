@@ -9,7 +9,7 @@ class Settings:
     pg_database: str = os.getenv("MLOPS_PG_DATABASE", "mlops_eval_db")
     pg_admin_db: str = os.getenv("MLOPS_PG_ADMIN_DB", "postgres")
     redis_host: str = os.getenv("MLOPS_REDIS_HOST", "127.0.0.1")
-    redis_port: int = int(os.getenv("MLOPS_REDIS_PORT", "23099"))
+    redis_port: int = int(os.getenv("MLOPS_REDIS_PORT", "23013"))
     redis_password: str = os.getenv("MLOPS_REDIS_PASSWORD", "metalm2024")
     redis_broker_db: int = int(os.getenv("MLOPS_REDIS_BROKER_DB", "12"))
     redis_backend_db: int = int(os.getenv("MLOPS_REDIS_BACKEND_DB", "13"))
